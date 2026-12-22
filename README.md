@@ -2,7 +2,7 @@
 
 NetAtlas é uma plataforma open source para ajudar pequenas empresas, administradores de infraestrutura e profissionais de TI a compreender, diagnosticar e acompanhar redes sob sua responsabilidade. O projeto combina uma ferramenta prática com material que ensina os fundamentos de redes usados por ela.
 
-O repositório contém M00 — Foundation, M01 — Network Diagnostics, M02 — Network Discovery e **M03 — IP Addressing & Routing**. A próxima etapa é a M04 — DNS e serviços.
+O repositório contém M00 — Foundation, M01 — Network Diagnostics, M02 — Network Discovery, M03 — IP Addressing & Routing e **M04 — Network Protocols**. A próxima etapa é a M05 — Observabilidade.
 
 ## Requisitos
 
@@ -27,6 +27,8 @@ netatlas discovery --help
 netatlas addressing subnet 192.0.2.130/25
 netatlas addressing vlsm --network 192.0.2.0/24 --hosts 100 50 10
 netatlas routing --help
+netatlas protocols --help
+netatlas diagnostics web --help
 ```
 
 A instalação editável aponta o ambiente para `src/netatlas`, então mudanças no código ficam disponíveis sem reinstalar o pacote. Para usar uv, os comandos equivalentes são `uv venv` e `uv pip install -e '.[dev]'`.
@@ -44,7 +46,7 @@ O GitHub Actions executa os testes, lint, verificação de formatação, auditor
 
 ## Escopo e segurança
 
-O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu autorização explícita. Comandos ativos exigem `--authorized`; testes automatizados não enviam tráfego. Consulte [diagnósticos](docs/network-diagnostics.md), [descoberta](docs/discovery.md) e [endereçamento e rotas](docs/addressing-routing.md) para limites, metodologia e uso. Consulte [SECURITY.md](SECURITY.md) antes de relatar uma vulnerabilidade.
+O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu autorização explícita. Comandos ativos exigem `--authorized`; testes automatizados não enviam tráfego. Consulte [diagnósticos](docs/network-diagnostics.md), [descoberta](docs/discovery.md), [endereçamento e rotas](docs/addressing-routing.md) e [protocolos](docs/protocols.md) para limites, metodologia e uso. Consulte [SECURITY.md](SECURITY.md) antes de relatar uma vulnerabilidade.
 
 ## Documentação
 
@@ -52,6 +54,7 @@ O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu auto
 - [Diagnóstico de redes e fundamentos](docs/network-diagnostics.md)
 - [Descoberta e inventário local](docs/discovery.md)
 - [Endereçamento IP, planejamento e rotas](docs/addressing-routing.md)
+- [Diagnóstico de protocolos e serviços](docs/protocols.md)
 - [Desenvolvimento e validação](docs/development.md)
 - [Roadmap](ROADMAP.md)
 - [Como contribuir](CONTRIBUTING.md)

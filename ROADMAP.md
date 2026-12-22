@@ -25,9 +25,11 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Tabelas de roteamento e consulta da rota do kernel; traceroute UDP com autorização e limites.
 - Fundamentos e laboratórios offline de Dijkstra e Bellman-Ford em `docs/addressing-routing.md` e `labs/`.
 
-## M04 — DNS e serviços
+## M04 — Network Protocols (implementada)
 
-- Diagnóstico DNS e verificações TCP/UDP e HTTP(S) com timeouts e escopo de destino claro.
+- Diagnóstico TCP, UDP por protocolo, DNS A/AAAA/CNAME/MX/TXT, HTTP e TLS validado.
+- Diagnóstico web em etapas DNS/ICMP/TCP/TLS/HTTP, com evidências e hipóteses separadas.
+- Limites, autorização, material educacional e experimentos de sockets em `docs/protocols.md` e `labs/`.
 
 ## M05 — Observabilidade
 
