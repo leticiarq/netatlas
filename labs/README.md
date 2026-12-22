@@ -24,3 +24,11 @@ depois encaminha unicast conhecido apenas à porta aprendida. Também calcula
 CRC-32 de uma carga sintética e mostra que a alteração de um bit muda o valor.
 O exemplo omite VLANs, envelhecimento da tabela MAC e campos completos do
 quadro Ethernet; não abre interfaces nem captura tráfego.
+
+## Endereçamento e caminhos mínimos
+
+Execute `python labs/routing_algorithms.py` para uma máscara IPv4 calculada com
+AND e shifts e um grafo de quatro nós com Dijkstra e Bellman-Ford. O nó isolado
+permanece inalcançável; A alcança C via B com custo 3. Não há entradas externas,
+dependências extras ou tráfego. Veja [o guia M03](../docs/addressing-routing.md)
+para a relação com OSPF, RIP e as diferenças conceituais do BGP.

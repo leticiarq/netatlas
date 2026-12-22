@@ -19,10 +19,11 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Inventário local de IP/MAC, primeira e última observação, novos dispositivos e mudanças de associação.
 - Fabricante estimado por CSV OUI local e exportação JSON; limites e tráfego em `docs/discovery.md`.
 
-## M03 — Núcleo de endereçamento
+## M03 — IP Addressing & Routing (implementada)
 
-- Utilitários IPv4/IPv6 para parsing, CIDR, subnetting e VLSM, com testes determinísticos.
-- Comandos CLI para apresentar e validar cálculos de endereçamento.
+- Validação IPv4/IPv6, conversão binária, sub-redes, CIDR, VLSM e sobreposições.
+- Tabelas de roteamento e consulta da rota do kernel; traceroute UDP com autorização e limites.
+- Fundamentos e laboratórios offline de Dijkstra e Bellman-Ford em `docs/addressing-routing.md` e `labs/`.
 
 ## M04 — DNS e serviços
 
