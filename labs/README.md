@@ -15,3 +15,12 @@ calcula limites ideais para um canal de 3 kHz com quatro níveis de sinal
 com `1` representado por +1 e `0` por -1. Esses limites e sinais são modelos
 didáticos; o experimento não mede uma rede nem inclui ruído, overhead ou
 codificação física real.
+
+## Switch e CRC
+
+Execute `python labs/switch_crc.py`. O programa simula três portas, aprende
+MACs de origem, replica um quadro com destino desconhecido às demais portas e
+depois encaminha unicast conhecido apenas à porta aprendida. Também calcula
+CRC-32 de uma carga sintética e mostra que a alteração de um bit muda o valor.
+O exemplo omite VLANs, envelhecimento da tabela MAC e campos completos do
+quadro Ethernet; não abre interfaces nem captura tráfego.

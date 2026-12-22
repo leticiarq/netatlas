@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
+from pathlib import Path
 
 from netatlas import __version__
 from netatlas.diagnostics import observed_rates, performance, ping, throughput
+from netatlas.discovery import devices, scan
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
 
 
@@ -51,6 +53,22 @@ def build_parser() -> argparse.ArgumentParser:
             required=True,
             help="confirma controle ou autorização explícita do destino",
         )
+    discovery = commands.add_parser("discovery", help="inventário e descoberta local")
+    discovery_actions = discovery.add_subparsers(dest="discovery_action", required=True)
+    devices_parser = discovery_actions.add_parser("devices", help="consultar vizinhos")
+    devices_parser.add_argument("--interface")
+    devices_parser.add_argument("--cached", action="store_true")
+    scan_parser = discovery_actions.add_parser(
+        "scan", help="sondar pequeno trecho local"
+    )
+    scan_parser.add_argument("network", metavar="REDE")
+    scan_parser.add_argument("--interface", required=True)
+    scan_parser.add_argument("--authorized", action="store_true", required=True)
+    scan_parser.add_argument("--interval", type=float, default=0.2)
+    scan_parser.add_argument("--timeout", type=int, default=1)
+    for action in (devices_parser, scan_parser):
+        action.add_argument("--state-file", type=Path)
+        action.add_argument("--oui-file", type=Path)
     return parser
 
 
@@ -68,6 +86,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = list_interfaces()
         elif args.command == "gateway":
             result = default_gateway()
+        elif args.command == "discovery" and args.discovery_action == "devices":
+            result = devices(
+                interface=args.interface,
+                cached=args.cached,
+                state_path=args.state_file,
+                oui_file=args.oui_file,
+            )
+        elif args.command == "discovery" and args.discovery_action == "scan":
+            result = scan(
+                args.network,
+                args.interface,
+                authorized=args.authorized,
+                interval=args.interval,
+                timeout=args.timeout,
+                state_path=args.state_file,
+                oui_file=args.oui_file,
+            )
         elif args.action == "ping":
             result = ping(args.destination, args.count, args.interval, args.timeout)
         elif args.action == "performance":
