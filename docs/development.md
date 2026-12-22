@@ -18,9 +18,12 @@ O extra `dev` mantém pytest, Ruff e pip-audit fora das dependências de runtime
 ```bash
 netatlas --help
 netatlas --version
+netatlas interfaces
+netatlas gateway
+netatlas diagnostics --help
 ```
 
-`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Ainda não há comandos de rede.
+`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md) para os comandos ativos da M01.
 
 ## Checks
 
@@ -51,3 +54,29 @@ Resultados observados nesta revisão:
 | `git diff --check` | passou |
 
 O resultado do Gitleaks ainda depende da primeira execução do workflow no GitHub. O lock de versões resolvidas não foi introduzido nesta milestone; as dependências usam faixas delimitadas no `pyproject.toml`.
+
+## Execução nesta M01
+
+Os testes unitários e de integração da CLI substituíram processos externos por
+fixtures e não enviaram tráfego. A inspeção local confirmou os nomes das
+interfaces de `list_interfaces()` contra `/sys/class/net` e executou o fallback
+de rotas via `/proc/net`. `ip -j address show` não pôde ser comparado: embora `ip`
+esteja instalado, o sandbox negou abertura de socket netlink. A tentativa de
+consulta local com `ethtool` também falhou no ambiente. `iperf3` não está
+instalado; seu JSON e erros foram verificados com fixtures. `ping` está instalado,
+mas não foi executado: os checks do repositório não podem enviar tráfego.
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 17 testes passaram |
+| `ruff check .` | passou |
+| `ruff format --check .` | passou, 17 arquivos formatados |
+| `git diff --check` | passou |
+| CLI local `interfaces`, `gateway` e `rates --duration 0.2` | JSON válido; sem tráfego ativo |
+| `python labs/signals.py` | executou com dados sintéticos |
+| Busca estática por padrões de credenciais em código, testes e docs | nenhuma ocorrência |
+| `pip-audit` e Gitleaks nesta M01 | não executados: o primeiro requer acesso de rede, proibido para checks; o segundo não está instalado |
+
+A comparação numérica de RTT com `ping`, de velocidade com `ethtool` e de taxa
+fim a fim com `iperf3` ainda depende de um ambiente autorizado com acesso às
+ferramentas e à rede. As instruções de conferência estão no guia de diagnóstico.

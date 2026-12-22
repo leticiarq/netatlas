@@ -3,3 +3,15 @@
 Coloque aqui experimentos pequenos que ensinem um conceito de redes. Labs não fazem parte do pacote instalável `netatlas`, não devem ser importados pelo produto e devem explicar pré-requisitos, entradas, resultados e limites de segurança.
 
 Use dados sintéticos ou ambientes próprios/autorizados. Não inclua credenciais, PCAPs reais identificáveis ou instruções para sondar terceiros.
+
+## Amostragem e capacidade
+
+Execute `python labs/signals.py`. O programa imprime oito amostras de uma senoide
+de 1 kHz a 1,5 kHz e 2,5 kHz. A primeira frequência de amostragem está abaixo
+do limite de Nyquist de 2 kHz e produz aliasing; a segunda está acima. Em seguida,
+calcula limites ideais para um canal de 3 kHz com quatro níveis de sinal
+(`2 B log2 M`, Nyquist) e relação sinal ruído linear de 100
+(`B log2(1 + SNR)`, Shannon). Por fim, mostra uma codificação NRZ-L de oito bits,
+com `1` representado por +1 e `0` por -1. Esses limites e sinais são modelos
+didáticos; o experimento não mede uma rede nem inclui ruído, overhead ou
+codificação física real.
