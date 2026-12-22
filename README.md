@@ -2,7 +2,7 @@
 
 NetAtlas é uma plataforma open source para ajudar pequenas empresas, administradores de infraestrutura e profissionais de TI a compreender, diagnosticar e acompanhar redes sob sua responsabilidade. O projeto combina uma ferramenta prática com material que ensina os fundamentos de redes usados por ela.
 
-O repositório está na milestone **M00 — Foundation**. Neste estágio há somente a estrutura do pacote e uma CLI inicial; diagnósticos e operações de rede ainda não foram implementados.
+O repositório contém a fundação M00 e a etapa **M01 — Network Diagnostics**. A M02 de endereçamento continua pendente.
 
 ## Requisitos
 
@@ -20,6 +20,9 @@ python -m pip install -e '.[dev]'
 
 netatlas --help
 netatlas --version
+netatlas interfaces
+netatlas gateway
+netatlas diagnostics --help
 ```
 
 A instalação editável aponta o ambiente para `src/netatlas`, então mudanças no código ficam disponíveis sem reinstalar o pacote. Para usar uv, os comandos equivalentes são `uv venv` e `uv pip install -e '.[dev]'`.
@@ -37,11 +40,12 @@ O GitHub Actions executa os testes, lint, verificação de formatação, auditor
 
 ## Escopo e segurança
 
-O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu autorização explícita. A M00 não envia tráfego de rede nem realiza descoberta. Consulte [SECURITY.md](SECURITY.md) antes de relatar uma vulnerabilidade.
+O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu autorização explícita. Comandos ativos exigem `--authorized`; testes automatizados não enviam tráfego. Consulte [docs/network-diagnostics.md](docs/network-diagnostics.md) para limites, metodologia e uso. Consulte [SECURITY.md](SECURITY.md) antes de relatar uma vulnerabilidade.
 
 ## Documentação
 
 - [Requisitos e arquitetura](docs/architecture.md)
+- [Diagnóstico de redes e fundamentos](docs/network-diagnostics.md)
 - [Desenvolvimento e validação](docs/development.md)
 - [Roadmap](ROADMAP.md)
 - [Como contribuir](CONTRIBUTING.md)

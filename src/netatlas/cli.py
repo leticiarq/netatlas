@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Sequence
 
 from netatlas import __version__
+from netatlas.diagnostics import observed_rates, performance, ping, throughput
+from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI parser, ready for commands added by future milestones."""
+    """Build the local network diagnostics CLI."""
     parser = argparse.ArgumentParser(
         prog="netatlas",
         description="Ferramentas para compreender e administrar redes autorizadas.",
@@ -19,7 +22,35 @@ def build_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {__version__}",
     )
-    parser.add_subparsers(dest="command", metavar="COMANDO")
+    commands = parser.add_subparsers(dest="command", metavar="COMANDO")
+    commands.add_parser("interfaces", help="listar interfaces locais")
+    commands.add_parser("gateway", help="mostrar rotas padrão")
+    diagnostics = commands.add_parser(
+        "diagnostics", help="diagnósticos ativos autorizados"
+    )
+    actions = diagnostics.add_subparsers(dest="action", required=True)
+    ping_parser = actions.add_parser("ping", help="sondar com ICMP Echo")
+    ping_parser.add_argument("destination", metavar="DESTINO")
+    ping_parser.add_argument("--count", type=int, default=4)
+    ping_parser.add_argument("--interval", type=float, default=1.0)
+    ping_parser.add_argument("--timeout", type=int, default=2)
+    performance_parser = actions.add_parser("performance", help="relatório integrado")
+    performance_parser.add_argument("destination", metavar="DESTINO")
+    performance_parser.add_argument("--count", type=int, default=4)
+    rates_parser = actions.add_parser("rates", help="taxa observada das interfaces")
+    rates_parser.add_argument("--duration", type=float, default=1.0)
+    throughput_parser = actions.add_parser("throughput", help="teste TCP com iperf3")
+    throughput_parser.add_argument("destination", metavar="DESTINO")
+    throughput_parser.add_argument("--port", type=int, default=5201)
+    throughput_parser.add_argument("--duration", type=int, default=5)
+    throughput_parser.add_argument("--bitrate-mbps", type=float, default=10.0)
+    for action in (ping_parser, performance_parser, throughput_parser):
+        action.add_argument(
+            "--authorized",
+            action="store_true",
+            required=True,
+            help="confirma controle ou autorização explícita do destino",
+        )
     return parser
 
 
@@ -32,5 +63,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    parser.error(f"comando não implementado: {args.command}")
-    return 2
+    try:
+        if args.command == "interfaces":
+            result = list_interfaces()
+        elif args.command == "gateway":
+            result = default_gateway()
+        elif args.action == "ping":
+            result = ping(args.destination, args.count, args.interval, args.timeout)
+        elif args.action == "performance":
+            result = performance(args.destination, args.count)
+        elif args.action == "rates":
+            result = observed_rates(args.duration)
+        else:
+            result = throughput(
+                args.destination, args.port, args.duration, args.bitrate_mbps
+            )
+    except DiagnosticsError as exc:
+        parser.exit(1, f"netatlas: {exc}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0

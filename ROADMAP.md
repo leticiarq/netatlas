@@ -2,21 +2,21 @@
 
 O roadmap é incremental: cada milestone deve deixar uma base utilizável e documentar conceitos de redes sem antecipar camadas desnecessárias.
 
-## M00 — Foundation (atual)
+## M00 — Foundation (concluída)
 
 - Estrutura do repositório, pacote Python e ambiente editável.
 - CLI mínima, testes e checks automatizados de qualidade e segurança.
 - Documentação inicial de requisitos, arquitetura e uso autorizado.
 
-## M01 — Núcleo de endereçamento
+## M01 — Network Diagnostics (implementada)
+
+- Inspeção de interfaces, gateway, ICMP, taxa observada e throughput TCP opcional.
+- Limites, permissões e comportamento Linux documentados em `docs/network-diagnostics.md`.
+
+## M02 — Núcleo de endereçamento
 
 - Utilitários IPv4/IPv6 para parsing, CIDR, subnetting e VLSM, com testes determinísticos.
 - Comandos CLI para apresentar e validar cálculos de endereçamento.
-
-## M02 — Diagnóstico local de conectividade
-
-- Inspeção de interfaces e diagnóstico explícito de conectividade local.
-- Definir limites, permissões e comportamento por sistema operacional antes de sondar destinos.
 
 ## M03 — DNS e serviços
 
