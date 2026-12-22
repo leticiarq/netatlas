@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00 e M01 estão implementadas, enquanto M02 e as etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00, M01 e M02 estão implementadas, enquanto M03 e as etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -32,7 +32,7 @@ Estes são objetivos do produto; M00 e M01 estão implementadas, enquanto M02 e 
 - Timeouts, escopo verificável e privilégios mínimos para operações de rede futuras.
 - Não coletar nem persistir dados sensíveis sem necessidade e controle explícito do operador.
 
-## Componentes da M00 e M01
+## Componentes implementados
 
 | Componente | Responsabilidade |
 | --- | --- |
@@ -44,8 +44,10 @@ Estes são objetivos do produto; M00 e M01 estão implementadas, enquanto M02 e 
 | GitHub Actions | Executar testes, lint, formatação, auditoria de dependências e busca de segredos. |
 | `netatlas.interfaces` | Ler interfaces, contadores e rotas padrão locais via sysfs e `ip`. |
 | `netatlas.diagnostics` | ICMP com `ping`, taxa observada e throughput TCP com `iperf3`. |
+| `netatlas.discovery` | Consultar vizinhos e sondar pequenas faixas locais com ARP/NDP. |
+| `netatlas.inventory` | Inventário JSON local, detecção de mudanças, limite de frequência e consulta OUI offline. |
 
-Não há banco, API, frontend ou daemon. A M01 envia tráfego somente em comandos ativos explícitos. `argparse` e biblioteca padrão bastam para a CLI atual; utilitários de sistema são opcionais conforme o comando. O monólito modular evita custo de implantação distribuída enquanto os limites dos módulos ainda estão sendo descobertos.
+Não há banco, API, frontend ou daemon. M01 e M02 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. `argparse` e biblioteca padrão bastam para a CLI; utilitários de sistema são opcionais conforme o comando.
 
 ## Decisões e alternativas
 
@@ -58,11 +60,12 @@ Não há banco, API, frontend ou daemon. A M01 envia tráfego somente em comando
 ## Limitações conhecidas
 
 - O diagnóstico M01 depende de Linux e de utilitários de sistema; consulte `docs/network-diagnostics.md`.
+- A descoberta M02 depende de ferramentas ARP/NDP opcionais e de endereços locais acessíveis; consulte `docs/discovery.md`.
 - Testes locais dependem de instalar as ferramentas do extra `dev`.
-- O primeiro alvo é Linux; outros sistemas não são suportados nos comandos M01.
+- O primeiro alvo é Linux; outros sistemas não são suportados nos comandos M01/M02.
 - Auditoria de dependências cobre vulnerabilidades conhecidas e requer acesso ao índice de advisories durante a execução.
 - Nenhum resultado de segurança substitui revisão de código, gestão de atualização ou autorização operacional.
 
 ## Escopo de segurança e autorização
 
-O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. A M01 não realiza descoberta; detalhes de tráfego e limites constam em `docs/network-diagnostics.md`.
+O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. Detalhes de tráfego e limites constam em `docs/network-diagnostics.md` e `docs/discovery.md`.

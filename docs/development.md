@@ -21,9 +21,10 @@ netatlas --version
 netatlas interfaces
 netatlas gateway
 netatlas diagnostics --help
+netatlas discovery --help
 ```
 
-`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md) para os comandos ativos da M01.
+`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md) para os comandos ativos da M01 e [discovery.md](discovery.md) para M02.
 
 ## Checks
 
@@ -80,3 +81,27 @@ mas não foi executado: os checks do repositório não podem enviar tráfego.
 A comparação numérica de RTT com `ping`, de velocidade com `ethtool` e de taxa
 fim a fim com `iperf3` ainda depende de um ambiente autorizado com acesso às
 ferramentas e à rede. As instruções de conferência estão no guia de diagnóstico.
+
+## Execução nesta M02
+
+Os testes de descoberta usam tabelas, respostas ARP/NDP e inventários sintéticos.
+Nenhum alvo foi sondado. O sandbox bloqueia netlink, impedindo uma comparação
+direta com `ip neigh`; o parser de `/proc/net/arp` foi testado com fixture.
+`arping` e `ndisc6` não estão instalados. `tcpdump` está disponível, mas não foi
+executado sem rede de laboratório autorizada. O guia de descoberta descreve
+como comparar resultados e capturas nesse ambiente.
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 29 testes passaram, incluindo regressão M00/M01 |
+| `ruff check .` | passou |
+| `ruff format --check .` | passou, 22 arquivos formatados |
+| `git diff --check` | passou |
+| `python labs/switch_crc.py` | passou; simulação sem rede |
+| CLI `discovery devices --cached` com arquivo temporário | passou; JSON vazio sem rede |
+| Busca estática de padrões de credenciais | nenhuma ocorrência |
+| `pip-audit`, Gitleaks e Bandit | não executados: auditoria exige rede, proibida para checks; Gitleaks e Bandit ausentes |
+
+Os testes não substituem a conferência em um enlace próprio com `ip neigh` e
+captura controlada de ARP/NDP. A varredura ativa depende das permissões do
+utilitário do sistema e não garante cobertura completa dos dispositivos.

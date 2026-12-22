@@ -13,21 +13,27 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Inspeção de interfaces, gateway, ICMP, taxa observada e throughput TCP opcional.
 - Limites, permissões e comportamento Linux documentados em `docs/network-diagnostics.md`.
 
-## M02 — Núcleo de endereçamento
+## M02 — Network Discovery (implementada)
+
+- Consulta passiva da tabela de vizinhos, ARP e NDP em pequenos trechos locais autorizados.
+- Inventário local de IP/MAC, primeira e última observação, novos dispositivos e mudanças de associação.
+- Fabricante estimado por CSV OUI local e exportação JSON; limites e tráfego em `docs/discovery.md`.
+
+## M03 — Núcleo de endereçamento
 
 - Utilitários IPv4/IPv6 para parsing, CIDR, subnetting e VLSM, com testes determinísticos.
 - Comandos CLI para apresentar e validar cálculos de endereçamento.
 
-## M03 — DNS e serviços
+## M04 — DNS e serviços
 
 - Diagnóstico DNS e verificações TCP/UDP e HTTP(S) com timeouts e escopo de destino claro.
 
-## M04 — Inventário e observabilidade
+## M05 — Observabilidade
 
-- Persistência local somente quando necessária, histórico de medições e inventário controlado pelo operador.
+- Histórico de medições, evolução do inventário e observabilidade controlada pelo operador.
 
-## M05+ — Expansão guiada por uso
+## M06+ — Expansão guiada por uso
 
-- Avaliar descoberta ARP, PCAP, rotas, SNMP, Wi-Fi, topologia, API, dashboard e agentes remotos em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
+- Avaliar PCAP, rotas, SNMP, Wi-Fi, topologia, API, dashboard e agentes remotos em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
 
 As milestones futuras são propostas, não funcionalidades já disponíveis nem compromissos de prazo.
