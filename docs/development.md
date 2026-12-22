@@ -22,9 +22,11 @@ netatlas interfaces
 netatlas gateway
 netatlas diagnostics --help
 netatlas discovery --help
+netatlas addressing --help
+netatlas routing --help
 ```
 
-`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md) para os comandos ativos da M01 e [discovery.md](discovery.md) para M02.
+`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md), [discovery.md](discovery.md) e [addressing-routing.md](addressing-routing.md) para M01, M02 e M03, respectivamente.
 
 ## Checks
 
@@ -105,3 +107,40 @@ como comparar resultados e capturas nesse ambiente.
 Os testes não substituem a conferência em um enlace próprio com `ip neigh` e
 captura controlada de ARP/NDP. A varredura ativa depende das permissões do
 utilitário do sistema e não garante cobertura completa dos dispositivos.
+
+## Execução nesta M03
+
+Ambiente: Python 3.12.3. Os cálculos foram comparados com a biblioteca
+`ipaddress`; os testes cobrem `/0`, `/31`, `/32`, `/64`, `/127`, `/128`, máscaras
+inválidas, conversões binárias, classificação, agregação, sobreposição, VLSM
+IPv4/IPv6 e esgotamento do pool. Não enumeram redes grandes. Os testes da CLI
+e dos processos usam respostas sintéticas, inclusive asteriscos, múltiplos
+endereços por salto, anotações ICMP e caminhos incompletos.
+
+`ip` está disponível, mas as tentativas locais de leitura de tabelas e de
+`route get` foram bloqueadas por netlink no sandbox. `traceroute` não está
+instalado e não foi feita sondagem real. A comparação com as ferramentas nesses
+casos é de comandos e respostas documentais por fixtures; a comparação real
+de tabelas, caminho e RTT ainda depende de ambiente autorizado e permissões.
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 86 testes passaram, incluindo regressão M00/M01/M02 |
+| `ruff check .` | passou |
+| `ruff format --check .` | passou, 29 arquivos formatados |
+| `git diff --check` | passou |
+| `python labs/routing_algorithms.py` | Dijkstra e Bellman-Ford: custo A→C = 3; AND IPv4: `192.0.2.128` |
+| `routing table`/`routing get` locais | bloqueados por netlink; sem tráfego ou dados reais publicados |
+| Traceroute real | não executado: utilitário ausente; checks não podem sondar a rede |
+
+A autorrevisão conferiu tratamento de `/31` e `/127`, ausência de broadcast
+IPv6, validação antes de executar processos e limites de memória/saída de
+CIDR/VLSM. Traceroute usa argumentos em lista, sem shell ou DNS, autorização
+explícita, frequência limitada e timeout por sonda e processo. Os testes de
+parâmetros inválidos confirmam que o processo não é iniciado.
+
+Gitleaks e Bandit não estão disponíveis localmente. `pip-audit` não foi
+executado nesta etapa porque depende de rede, proibida nos checks. A busca
+estática por padrões de credenciais encontrou apenas variáveis `token`/`tokens`
+do parser de traceroute, sem credenciais identificadas. Essa busca não substitui
+um scanner de segredos nem uma auditoria de vulnerabilidades.

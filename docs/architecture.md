@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00, M01 e M02 estão implementadas, enquanto M03 e as etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00 a M03 estão implementadas, enquanto M04 e as etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -46,8 +46,10 @@ Estes são objetivos do produto; M00, M01 e M02 estão implementadas, enquanto M
 | `netatlas.diagnostics` | ICMP com `ping`, taxa observada e throughput TCP com `iperf3`. |
 | `netatlas.discovery` | Consultar vizinhos e sondar pequenas faixas locais com ARP/NDP. |
 | `netatlas.inventory` | Inventário JSON local, detecção de mudanças, limite de frequência e consulta OUI offline. |
+| `netatlas.addressing` | Cálculos puros IPv4/IPv6, CIDR, VLSM e sobreposições com `ipaddress`. |
+| `netatlas.routing` | Leitura das tabelas, consulta ao kernel e traceroute UDP limitado. |
 
-Não há banco, API, frontend ou daemon. M01 e M02 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. `argparse` e biblioteca padrão bastam para a CLI; utilitários de sistema são opcionais conforme o comando.
+Não há banco, API, frontend ou daemon. M01 a M03 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. `argparse` e biblioteca padrão bastam para a CLI; utilitários de sistema são opcionais conforme o comando.
 
 ## Decisões e alternativas
 
@@ -56,16 +58,19 @@ Não há banco, API, frontend ou daemon. M01 e M02 enviam tráfego somente em co
 - **Extras de desenvolvimento:** pytest, Ruff e pip-audit não são instalados por usuários do runtime. A alternativa seria ferramentas no ambiente global, menos reproduzível.
 - **Checks no CI:** pytest/Ruff dão feedback rápido; pip-audit detecta advisories conhecidas e Gitleaks procura padrões de segredos. Esses scanners reduzem riscos, mas não provam ausência de vulnerabilidades ou segredos.
 - **MIT:** licença permissiva e curta para facilitar adoção e redistribuição. Confirmar autoria e escolha de licença antes de uma publicação formal.
+- **Endereçamento com `ipaddress`:** a biblioteca padrão valida os formatos e define as operações CIDR; aritmética de limites evita enumerar redes enormes. Cálculos binários manuais ficam em `labs/`.
+- **Rotas via iproute2:** a consulta do kernel considera regras e tabelas reais; não simulamos sua decisão com os algoritmos dos labs. Traceroute usa o utilitário Linux com UDP, sem DNS, com sondas serializadas e timeout global.
 
 ## Limitações conhecidas
 
 - O diagnóstico M01 depende de Linux e de utilitários de sistema; consulte `docs/network-diagnostics.md`.
 - A descoberta M02 depende de ferramentas ARP/NDP opcionais e de endereços locais acessíveis; consulte `docs/discovery.md`.
+- Cálculos M03 são independentes de Linux; consultas e traceroute dependem de `ip`/traceroute Linux. Os flags de classificação seguem a versão instalada do Python.
 - Testes locais dependem de instalar as ferramentas do extra `dev`.
-- O primeiro alvo é Linux; outros sistemas não são suportados nos comandos M01/M02.
+- O primeiro alvo é Linux; comandos que consultam o sistema ou geram tráfego são suportados apenas nessa plataforma.
 - Auditoria de dependências cobre vulnerabilidades conhecidas e requer acesso ao índice de advisories durante a execução.
 - Nenhum resultado de segurança substitui revisão de código, gestão de atualização ou autorização operacional.
 
 ## Escopo de segurança e autorização
 
-O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. Detalhes de tráfego e limites constam em `docs/network-diagnostics.md` e `docs/discovery.md`.
+O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. Detalhes de tráfego e limites constam em `docs/network-diagnostics.md`, `docs/discovery.md` e `docs/addressing-routing.md`.

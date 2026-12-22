@@ -8,9 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from netatlas import __version__
+from netatlas.addressing import cidr, classify, from_binary, subnet, vlsm
 from netatlas.diagnostics import observed_rates, performance, ping, throughput
 from netatlas.discovery import devices, scan
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
+from netatlas.routing import route_for, routing_table, trace
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,7 +71,80 @@ def build_parser() -> argparse.ArgumentParser:
     for action in (devices_parser, scan_parser):
         action.add_argument("--state-file", type=Path)
         action.add_argument("--oui-file", type=Path)
+    addressing = commands.add_parser("addressing", help="cálculos IPv4/IPv6 e VLSM")
+    address_actions = addressing.add_subparsers(dest="address_action", required=True)
+    subnet_parser = address_actions.add_parser(
+        "subnet", help="calcular rede e intervalo"
+    )
+    subnet_parser.add_argument("network", metavar="REDE")
+    address_parser = address_actions.add_parser(
+        "address", help="validar e classificar IP"
+    )
+    address_parser.add_argument("address", metavar="IP")
+    binary_parser = address_actions.add_parser(
+        "from-binary", help="converter bits para IP"
+    )
+    binary_parser.add_argument("bits", metavar="BITS")
+    cidr_parser = address_actions.add_parser("cidr", help="agregar e comparar redes")
+    cidr_parser.add_argument("networks", nargs="+", metavar="REDE")
+    cidr_options = cidr_parser.add_mutually_exclusive_group()
+    cidr_options.add_argument("--new-prefix", type=int)
+    cidr_options.add_argument("--supernet-prefix", type=int)
+    vlsm_parser = address_actions.add_parser(
+        "vlsm", help="planejar sub-redes por demanda"
+    )
+    vlsm_parser.add_argument("--network", required=True, metavar="REDE")
+    vlsm_parser.add_argument("--hosts", nargs="+", type=int, required=True)
+    vlsm_parser.add_argument("--point-to-point", action="store_true")
+    routing = commands.add_parser(
+        "routing", help="tabela, consulta e rastreio de rotas"
+    )
+    route_actions = routing.add_subparsers(dest="route_action", required=True)
+    route_actions.add_parser("table", help="listar tabelas IPv4/IPv6")
+    get_parser = route_actions.add_parser("get", help="consultar rota do kernel")
+    get_parser.add_argument("destination", metavar="DESTINO")
+    get_parser.add_argument("--interface")
+    trace_parser = route_actions.add_parser("trace", help="traceroute UDP autorizado")
+    trace_parser.add_argument("destination", metavar="DESTINO")
+    trace_parser.add_argument("--authorized", required=True, action="store_true")
+    trace_parser.add_argument("--max-hops", type=int, default=16)
+    trace_parser.add_argument("--queries", type=int, default=1)
+    trace_parser.add_argument("--timeout", type=float, default=1.0)
+    trace_parser.add_argument("--interval", type=float, default=0.2)
+    trace_parser.add_argument("--interface")
     return parser
+
+
+def _addressing_result(args: argparse.Namespace) -> object:
+    if args.address_action == "subnet":
+        return subnet(args.network)
+    if args.address_action == "address":
+        return classify(args.address)
+    if args.address_action == "from-binary":
+        return {"address": from_binary(args.bits)}
+    if args.address_action == "cidr":
+        return cidr(
+            args.networks,
+            new_prefix=args.new_prefix,
+            supernet_prefix=args.supernet_prefix,
+        )
+    return vlsm(args.network, args.hosts, point_to_point=args.point_to_point)
+
+
+def _routing_result(args: argparse.Namespace) -> object:
+    if args.route_action == "table":
+        return routing_table()
+    if args.route_action == "get":
+        return route_for(args.destination, args.interface)
+    return trace(
+        args.destination,
+        authorized=args.authorized,
+        max_hops=args.max_hops,
+        queries=args.queries,
+        timeout=args.timeout,
+        interval=args.interval,
+        interface=args.interface,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -86,6 +161,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = list_interfaces()
         elif args.command == "gateway":
             result = default_gateway()
+        elif args.command == "addressing":
+            result = _addressing_result(args)
+        elif args.command == "routing":
+            result = _routing_result(args)
         elif args.command == "discovery" and args.discovery_action == "devices":
             result = devices(
                 interface=args.interface,
