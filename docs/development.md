@@ -1,0 +1,53 @@
+# Desenvolvimento e validação
+
+## Instalação editável
+
+Com Python 3.12:
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e '.[dev]'
+```
+
+O extra `dev` mantém pytest, Ruff e pip-audit fora das dependências de runtime. As faixas compatíveis ficam no `pyproject.toml`; não existe lockfile na M00, portanto a resolução pode avançar dentro dessas faixas. Um lock pode ser adicionado quando o fluxo de release e a matriz de ambientes forem definidos.
+
+## Executar
+
+```bash
+netatlas --help
+netatlas --version
+```
+
+`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Ainda não há comandos de rede.
+
+## Checks
+
+```bash
+pytest
+ruff check .
+ruff format --check .
+pip-audit
+```
+
+O workflow `.github/workflows/ci.yml` roda os mesmos checks em Python 3.12 e Gitleaks para detecção de segredos. A auditoria depende do serviço de advisories do PyPI.
+
+## Execução nesta M00
+
+Ambiente observado: Python 3.12.3. Inicialmente o acesso ao PyPI falhou por resolução de DNS. Depois de liberar a instalação, foi criado um venv isolado e instalado `.[dev]`. A primeira auditoria usou por engano um venv que herdava os pacotes do sistema e relatou 327 achados em pacotes alheios ao projeto. A auditoria final foi executada no venv isolado; apontou pip 24.0 e pytest 8.4.2 vulneráveis. O pip foi atualizado a 26.3.1 e a faixa de pytest no projeto foi elevada para `>=9.0.3,<10` (resolvida para 9.2.0 neste ambiente).
+
+Resultados observados nesta revisão:
+
+| Check | Resultado |
+| --- | --- |
+| Instalação editável do pacote com o extra `dev` | passou em venv isolado |
+| `netatlas --help` e `netatlas --version` | passaram; versão `0.1.0` |
+| `pytest -q` | passou: 2 testes |
+| `ruff check .` | passou |
+| `ruff format --check .` | passou: 12 arquivos já formatados |
+| `pip-audit` | passou: nenhum advisory conhecido nas dependências do venv; o próprio pacote local não existe no PyPI e foi listado como ignorado pelo auditor |
+| Gitleaks | não executado localmente: CLI ausente; workflow configurado para GitHub Actions, ainda sem execução remota nesta milestone |
+| `git diff --check` | passou |
+
+O resultado do Gitleaks ainda depende da primeira execução do workflow no GitHub. O lock de versões resolvidas não foi introduzido nesta milestone; as dependências usam faixas delimitadas no `pyproject.toml`.

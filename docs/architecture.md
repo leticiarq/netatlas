@@ -1,0 +1,66 @@
+# Requisitos e arquitetura inicial
+
+## Problema e público
+
+Administradores de pequenas redes e profissionais de TI precisam responder perguntas práticas sobre endereçamento, conectividade e serviços sem depender de um conjunto fragmentado de ferramentas. NetAtlas pretende reunir diagnósticos compreensíveis e monitoramento progressivo em uma ferramenta leve, com resultados que também ajudem o operador a entender os conceitos envolvidos.
+
+Público inicial: pequenas empresas, administradores de infraestrutura, profissionais de TI e pessoas que administram redes próprias ou autorizadas.
+
+## Objetivos
+
+- **Profissional:** fornecer ferramentas reproduzíveis para inventariar, diagnosticar e acompanhar redes autorizadas.
+- **Educacional:** explicar fundamentos e limitações de cada medição, mantendo experimentos didáticos separados do produto.
+- **Operacional:** começar com baixo consumo de recursos, dependências pequenas e execução local em Linux.
+
+## Requisitos funcionais planejados
+
+Estes são objetivos do produto; apenas a CLI estrutural existe na M00.
+
+1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
+2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
+3. Examinar DNS e serviços TCP/UDP/HTTP(S), com limites e timeouts explícitos.
+4. Acompanhar rotas e desempenho e, futuramente, suportar SNMP e redes sem fio.
+5. Analisar PCAPs fornecidos pelo operador e visualizar relações/topologias.
+6. Evoluir a CLI para uma API REST e um dashboard somente se casos de uso justificarem.
+7. Avaliar agentes remotos e persistência quando houver requisitos reais de implantação.
+
+## Requisitos não funcionais
+
+- Python 3.12+, Linux como primeira plataforma.
+- Inicialmente monólito modular, instalável localmente e utilizável sem serviços externos.
+- Dependências mínimas; componentes testáveis, documentação clara e checks reproduzíveis.
+- Timeouts, escopo verificável e privilégios mínimos para operações de rede futuras.
+- Não coletar nem persistir dados sensíveis sem necessidade e controle explícito do operador.
+
+## Componentes da M00
+
+| Componente | Responsabilidade |
+| --- | --- |
+| `src/netatlas/` | Pacote de produção; contém versão e entrada da CLI. |
+| `netatlas.cli` | Parser, ajuda, opção de versão e ponto de extensão para futuros comandos. |
+| `tests/` | Testes automatizados do comportamento público do pacote. |
+| `docs/` | Requisitos, arquitetura e instruções de desenvolvimento. |
+| `labs/` | Experimentos educacionais isolados, sem importação pelo produto. |
+| GitHub Actions | Executar testes, lint, formatação, auditoria de dependências e busca de segredos. |
+
+Não há banco, API, frontend, daemon ou acesso à rede na M00. `argparse` e biblioteca padrão bastam para a CLI atual. O monólito modular evita custo de implantação distribuída enquanto os limites dos módulos ainda estão sendo descobertos.
+
+## Decisões e alternativas
+
+- **`src` layout:** impede que testes importem acidentalmente o código apenas por estarem na raiz; valida o pacote instalado. Alternativa: layout plano, mais simples no início, porém menos fiel à instalação real.
+- **`argparse`:** biblioteca padrão, sem custo de dependência para ajuda/versão e comandos futuros. `Typer`/`Click` podem melhorar ergonomia se a CLI crescer, mas adicionariam dependências antes da necessidade.
+- **Extras de desenvolvimento:** pytest, Ruff e pip-audit não são instalados por usuários do runtime. A alternativa seria ferramentas no ambiente global, menos reproduzível.
+- **Checks no CI:** pytest/Ruff dão feedback rápido; pip-audit detecta advisories conhecidas e Gitleaks procura padrões de segredos. Esses scanners reduzem riscos, mas não provam ausência de vulnerabilidades ou segredos.
+- **MIT:** licença permissiva e curta para facilitar adoção e redistribuição. Confirmar autoria e escolha de licença antes de uma publicação formal.
+
+## Limitações conhecidas
+
+- A CLI ainda não possui comandos de diagnóstico; somente ajuda e versão estão disponíveis.
+- Testes locais dependem de instalar as ferramentas do extra `dev`.
+- O primeiro alvo é Linux; compatibilidade e diferenças de permissões em outros sistemas serão documentadas quando houver funcionalidades que dependam do sistema operacional.
+- Auditoria de dependências cobre vulnerabilidades conhecidas e requer acesso ao índice de advisories durante a execução.
+- Nenhum resultado de segurança substitui revisão de código, gestão de atualização ou autorização operacional.
+
+## Escopo de segurança e autorização
+
+O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. A M00 não abre sockets nem realiza descoberta.
