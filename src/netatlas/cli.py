@@ -11,7 +11,9 @@ from netatlas import __version__
 from netatlas.addressing import cidr, classify, from_binary, subnet, vlsm
 from netatlas.diagnostics import observed_rates, performance, ping, throughput
 from netatlas.discovery import devices, scan
+from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
+from netatlas.protocols import http_check, tcp_check, tls_check, udp_check, web_check
 from netatlas.routing import route_for, routing_table, trace
 
 
@@ -48,7 +50,11 @@ def build_parser() -> argparse.ArgumentParser:
     throughput_parser.add_argument("--port", type=int, default=5201)
     throughput_parser.add_argument("--duration", type=int, default=5)
     throughput_parser.add_argument("--bitrate-mbps", type=float, default=10.0)
-    for action in (ping_parser, performance_parser, throughput_parser):
+    web_parser = actions.add_parser("web", help="diagnóstico DNS/ICMP/TCP/TLS/HTTP")
+    web_parser.add_argument("url", metavar="URL")
+    web_parser.add_argument("--timeout", type=float, default=5.0)
+    web_parser.add_argument("--max-bytes", type=int, default=4096)
+    for action in (ping_parser, performance_parser, throughput_parser, web_parser):
         action.add_argument(
             "--authorized",
             action="store_true",
@@ -112,7 +118,62 @@ def build_parser() -> argparse.ArgumentParser:
     trace_parser.add_argument("--timeout", type=float, default=1.0)
     trace_parser.add_argument("--interval", type=float, default=0.2)
     trace_parser.add_argument("--interface")
+    _add_protocol_parser(commands)
     return parser
+
+
+def _add_protocol_parser(commands: argparse._SubParsersAction) -> None:
+    parser = commands.add_parser(
+        "protocols", help="diagnosticar protocolos autorizados"
+    )
+    actions = parser.add_subparsers(dest="protocol_action", required=True)
+    tcp = actions.add_parser("tcp", help="estabelecimento TCP")
+    udp = actions.add_parser("udp", help="consulta UDP específica DNS ou echo")
+    for action in (tcp, udp):
+        action.add_argument("host", metavar="HOST")
+        action.add_argument("port", type=int, metavar="PORTA")
+    udp.add_argument("--protocol", choices=("dns", "echo"), default="dns")
+    udp.add_argument("--domain", default="example.test")
+    dns = actions.add_parser("dns", help="consultar A/AAAA/CNAME/MX/TXT")
+    dns.add_argument("domain", metavar="DOMINIO")
+    dns.add_argument(
+        "--type",
+        nargs="+",
+        choices=("A", "AAAA", "CNAME", "MX", "TXT"),
+        dest="record_types",
+    )
+    dns.add_argument("--server", help="IP literal do resolvedor autorizado")
+    dns.add_argument("--port", type=int, default=53)
+    http = actions.add_parser("http", help="GET HTTP/HTTPS sem seguir redirecionamento")
+    http.add_argument("url", metavar="URL")
+    http.add_argument("--max-bytes", type=int, default=4096)
+    tls = actions.add_parser("tls", help="validar TLS, certificado e hostname")
+    tls.add_argument("host", metavar="HOST")
+    tls.add_argument("--port", type=int, default=443)
+    for action in (tcp, udp, dns, http, tls):
+        action.add_argument("--authorized", required=True, action="store_true")
+        action.add_argument("--timeout", type=float, default=5.0)
+
+
+def _protocol_result(args: argparse.Namespace) -> object:
+    options = {"authorized": args.authorized, "timeout": args.timeout}
+    if args.protocol_action == "tcp":
+        return tcp_check(args.host, args.port, **options)
+    if args.protocol_action == "udp":
+        return udp_check(
+            args.host, args.port, protocol=args.protocol, domain=args.domain, **options
+        )
+    if args.protocol_action == "dns":
+        return dns_check(
+            args.domain,
+            record_types=args.record_types,
+            server=args.server,
+            port=args.port,
+            **options,
+        )
+    if args.protocol_action == "http":
+        return http_check(args.url, max_bytes=args.max_bytes, **options)
+    return tls_check(args.host, port=args.port, **options)
 
 
 def _addressing_result(args: argparse.Namespace) -> object:
@@ -165,6 +226,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = _addressing_result(args)
         elif args.command == "routing":
             result = _routing_result(args)
+        elif args.command == "protocols":
+            result = _protocol_result(args)
         elif args.command == "discovery" and args.discovery_action == "devices":
             result = devices(
                 interface=args.interface,
@@ -188,6 +251,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = performance(args.destination, args.count)
         elif args.action == "rates":
             result = observed_rates(args.duration)
+        elif args.action == "web":
+            result = web_check(
+                args.url,
+                authorized=args.authorized,
+                timeout=args.timeout,
+                max_bytes=args.max_bytes,
+            )
         else:
             result = throughput(
                 args.destination, args.port, args.duration, args.bitrate_mbps

@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00 a M03 estão implementadas, enquanto M04 e as etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00 a M04 estão implementadas, enquanto M05 e as etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -48,8 +48,11 @@ Estes são objetivos do produto; M00 a M03 estão implementadas, enquanto M04 e 
 | `netatlas.inventory` | Inventário JSON local, detecção de mudanças, limite de frequência e consulta OUI offline. |
 | `netatlas.addressing` | Cálculos puros IPv4/IPv6, CIDR, VLSM e sobreposições com `ipaddress`. |
 | `netatlas.routing` | Leitura das tabelas, consulta ao kernel e traceroute UDP limitado. |
+| `netatlas.protocol_support` | Validação de destinos e URLs, conexões diretas e orçamento monotônico. |
+| `netatlas.dns_protocol` | Consultas DNS com dnspython, limites de registros e resolução fixada para conexões. |
+| `netatlas.protocols` | TCP, UDP DNS/echo, HTTP, TLS validado e diagnóstico web em etapas. |
 
-Não há banco, API, frontend ou daemon. M01 a M03 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. `argparse` e biblioteca padrão bastam para a CLI; utilitários de sistema são opcionais conforme o comando.
+Não há banco, API, frontend ou daemon. M01 a M04 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. A CLI usa `argparse`; M04 usa sockets, ssl e http.client da biblioteca padrão e dnspython para DNS.
 
 ## Decisões e alternativas
 
@@ -60,12 +63,16 @@ Não há banco, API, frontend ou daemon. M01 a M03 enviam tráfego somente em co
 - **MIT:** licença permissiva e curta para facilitar adoção e redistribuição. Confirmar autoria e escolha de licença antes de uma publicação formal.
 - **Endereçamento com `ipaddress`:** a biblioteca padrão valida os formatos e define as operações CIDR; aritmética de limites evita enumerar redes enormes. Cálculos binários manuais ficam em `labs/`.
 - **Rotas via iproute2:** a consulta do kernel considera regras e tabelas reais; não simulamos sua decisão com os algoritmos dos labs. Traceroute usa o utilitário Linux com UDP, sem DNS, com sondas serializadas e timeout global.
+- **dnspython na M04:** consultas MX/TXT/CNAME e transporte DNS com timeout exigem uma implementação DNS completa que a biblioteca padrão não oferece. A dependência evita criar um parser próprio; não há outras dependências de runtime.
+- **HTTP direto e sem redirecionamento automático:** uma conexão ao IP resolvido conserva o hostname original para TLS e Host. O servidor não expande o escopo autorizado por Location; limites de bytes e deadline se aplicam também a leituras fragmentadas.
+- **TLS padrão seguro:** `ssl.create_default_context()` preserva validação de cadeia, hostname e datas. Não há repetição com contexto sem verificação. As fases do diagnóstico web compartilham a conexão TCP/TLS para relacionar as evidências à mesma amostra.
 
 ## Limitações conhecidas
 
 - O diagnóstico M01 depende de Linux e de utilitários de sistema; consulte `docs/network-diagnostics.md`.
 - A descoberta M02 depende de ferramentas ARP/NDP opcionais e de endereços locais acessíveis; consulte `docs/discovery.md`.
 - Cálculos M03 são independentes de Linux; consultas e traceroute dependem de `ip`/traceroute Linux. Os flags de classificação seguem a versão instalada do Python.
+- A resolução M04 usa DNS A/AAAA, sem reproduzir NSS/hosts/mDNS; `localhost` e IPs literais têm tratamento local. O diagnóstico fixa apenas o primeiro IP utilizável e não cobre múltiplos backends.
 - Testes locais dependem de instalar as ferramentas do extra `dev`.
 - O primeiro alvo é Linux; comandos que consultam o sistema ou geram tráfego são suportados apenas nessa plataforma.
 - Auditoria de dependências cobre vulnerabilidades conhecidas e requer acesso ao índice de advisories durante a execução.
@@ -73,4 +80,4 @@ Não há banco, API, frontend ou daemon. M01 a M03 enviam tráfego somente em co
 
 ## Escopo de segurança e autorização
 
-O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. Detalhes de tráfego e limites constam em `docs/network-diagnostics.md`, `docs/discovery.md` e `docs/addressing-routing.md`.
+O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. Detalhes de tráfego e limites constam em `docs/network-diagnostics.md`, `docs/discovery.md`, `docs/addressing-routing.md` e `docs/protocols.md`.

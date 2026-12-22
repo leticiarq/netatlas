@@ -24,9 +24,11 @@ netatlas diagnostics --help
 netatlas discovery --help
 netatlas addressing --help
 netatlas routing --help
+netatlas protocols --help
+netatlas diagnostics web --help
 ```
 
-`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md), [discovery.md](discovery.md) e [addressing-routing.md](addressing-routing.md) para M01, M02 e M03, respectivamente.
+`argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md), [discovery.md](discovery.md), [addressing-routing.md](addressing-routing.md) e [protocols.md](protocols.md) para M01 a M04, respectivamente.
 
 ## Checks
 
@@ -144,3 +146,47 @@ executado nesta etapa porque depende de rede, proibida nos checks. A busca
 estática por padrões de credenciais encontrou apenas variáveis `token`/`tokens`
 do parser de traceroute, sem credenciais identificadas. Essa busca não substitui
 um scanner de segredos nem uma auditoria de vulnerabilidades.
+
+## Execução nesta M04
+
+Ambiente: Python 3.12.3 com dnspython 2.9.2. A instalação dessa dependência
+foi necessária para DNS; os checks não consultaram rede. O fixture autouse
+em `tests/conftest.py` impede abertura de sockets e resolução real do sistema,
+exigindo mocks explícitos. Os testes cobrem os cinco registros DNS, fallback
+TCP de DNS truncado, NXDOMAIN/SERVFAIL/REFUSED, timeout, limites de saída,
+resposta UDP correlacionada e silêncio inconclusivo, TCP recusado/timeout,
+validação TLS padrão, hostname, expiração, HTTP fragmentado/chunked,
+redirecionamento não seguido, cabeçalhos grandes, corpo incompleto e prazo total.
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 158 testes passaram, incluindo regressão M00–M03 e integração da CLI |
+| `ruff check .` | passou |
+| `ruff format --check .` | passou, 37 arquivos formatados |
+| `git diff --check` | passou |
+| Ruff `--select S` nos três módulos M04 e no lab de sockets | passou |
+| Ruff `--select S` em `src/netatlas` e `labs` completos | dois achados anteriores à M04, revisados abaixo |
+| `python -m pip check` | nenhuma dependência quebrada |
+| Contexto TLS padrão | `check_hostname=True`, `verify_mode=CERT_REQUIRED` |
+| Demonstração offline do handshake | PCAP sintético decodificado por `tcpdump -r`, sem sockets de rede |
+
+A análise de segurança completa sinalizou S603 em `interfaces._run`, que
+executa listas de argumentos sem shell e com timeout. As chamadas novas de
+ping usam IP validado e contagem fixa; os outros chamadores existentes têm
+validação própria. S105 em `routing.parse_trace` corresponde ao nome da
+variável `token`, comparada com `*`, sem credencial. Não foram suprimidas
+essas regras globalmente. Gitleaks e Bandit continuam ausentes. `pip-audit`
+não foi executado porque consulta rede, proibida nos checks; `pip check`
+verifica consistência de instalação, não advisories de segurança.
+
+A autorrevisão verificou autorização antes de tráfego, IP fixado após DNS,
+hostname original preservado no TLS, ausência de contexto TLS inseguro,
+fechamento dos sockets também em erro, ausência de redirect/proxy automático
+e limites cumulativos de tempo e bytes. A leitura de corpo HTTP que falha
+depois dos cabeçalhos preserva o código HTTP já observado.
+
+Os servidores TCP/UDP do laboratório e a captura de uma sessão real não foram
+executados como checks. A demonstração de PCAP é sintética e não comprova
+handshake real, certificado real ou interoperabilidade DNS/HTTP/TLS. O guia
+M04 descreve como executar esses experimentos em loopback e observar uma
+captura própria. Nenhum PCAP real, dado de rede ou credencial foi adicionado.

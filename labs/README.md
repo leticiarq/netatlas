@@ -32,3 +32,14 @@ AND e shifts e um grafo de quatro nós com Dijkstra e Bellman-Ford. O nó isolad
 permanece inalcançável; A alcança C via B com custo 3. Não há entradas externas,
 dependências extras ou tráfego. Veja [o guia M03](../docs/addressing-routing.md)
 para a relação com OSPF, RIP e as diferenças conceituais do BGP.
+
+## Cliente-servidor TCP e UDP
+
+Execute `python labs/socket_client_server.py server tcp` em um terminal e
+`python labs/socket_client_server.py client tcp` em outro; repita com `udp`.
+O script usa apenas loopback IPv4, a porta 8765 (ajustável com `--port`), um
+payload sintético, uma troca e timeouts. Não exige privilégios administrativos.
+O TCP acumula o fluxo até uma quebra de linha; o UDP preserva um datagrama.
+O [guia M04](../docs/protocols.md) descreve como observar SYN/SYN+ACK/ACK com
+tcpdump ou Wireshark durante esse laboratório. A execução manual gera tráfego
+local e fica fora dos checks automatizados do repositório.
