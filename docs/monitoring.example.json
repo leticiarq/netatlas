@@ -1,0 +1,28 @@
+{
+  "targets": [
+    {
+      "host": "server.example.test",
+      "icmp": true,
+      "services": [
+        {"protocol": "tls", "port": 443, "min_tls_version": "TLSv1.2"},
+        {"protocol": "tcp", "port": 23, "expected": "closed"}
+      ]
+    }
+  ],
+  "interfaces": ["lab0"],
+  "neighbors": true,
+  "wireless": false,
+  "interval_seconds": 60,
+  "timeout_seconds": 2,
+  "retention_days": 7,
+  "max_samples": 1000,
+  "thresholds": {
+    "latency_ms": 100,
+    "loss_percent": 20,
+    "utilization_percent": 80,
+    "tls_expiry_days": 30,
+    "latency_factor": 2,
+    "consecutive": 2,
+    "require_tls": false
+  }
+}

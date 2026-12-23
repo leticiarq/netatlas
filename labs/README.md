@@ -50,3 +50,10 @@ local e fica fora dos checks automatizados do repositório.
 um frame sintético Ethernet/IPv4/TCP SYN, com checksums válidos e sem sockets.
 O destino deve ser novo (não sobrescreve arquivos). A interpretação byte a byte
 e comparação offline estão em [Packet Analysis](../docs/packet-analysis.md).
+
+## Monitoramento e controles de rede (M06)
+
+`python labs/network_controls.py` demonstra VLAN, PAT, matriz de acesso e
+escalonamento de filas com dados sintéticos, sem sockets ou configuração do
+sistema. É um exemplo didático finito, sem medições reais e sem firewall próprio.
+Consulte [o guia M06](../docs/monitoring-security.md).
