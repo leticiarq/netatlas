@@ -43,3 +43,10 @@ O TCP acumula o fluxo até uma quebra de linha; o UDP preserva um datagrama.
 O [guia M04](../docs/protocols.md) descreve como observar SYN/SYN+ACK/ACK com
 tcpdump ou Wireshark durante esse laboratório. A execução manual gera tráfego
 local e fica fora dos checks automatizados do repositório.
+
+## Cabeçalhos de pacotes (M05)
+
+`python labs/packet_headers.py /tmp/netatlas-synthetic.pcap` cria exclusivamente
+um frame sintético Ethernet/IPv4/TCP SYN, com checksums válidos e sem sockets.
+O destino deve ser novo (não sobrescreve arquivos). A interpretação byte a byte
+e comparação offline estão em [Packet Analysis](../docs/packet-analysis.md).

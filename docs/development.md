@@ -190,3 +190,33 @@ executados como checks. A demonstração de PCAP é sintética e não comprova
 handshake real, certificado real ou interoperabilidade DNS/HTTP/TLS. O guia
 M04 descreve como executar esses experimentos em loopback e observar uma
 captura própria. Nenhum PCAP real, dado de rede ou credencial foi adicionado.
+
+## Execução nesta M05
+
+Os testes usam frames e PCAPs sintéticos, sem dados privados nem sockets reais.
+Foram adicionados testes de endian, resolução temporal, cabeçalhos Ethernet,
+ARP, IPv4/IPv6, ICMP, TCP, UDP e DNS, filtros, fluxos bidirecionais, JSON sem
+payload, fragmentação, registros inválidos, arquivos não regulares, tamanho
+máximo, limite de contagem, autorização e encerramento do helper por timeout.
+A captura é simulada por processo substituto; nenhuma interface foi capturada.
+
+Resultados reais: `pytest -q`: 175 passaram, incluindo regressão M00–M04;
+`python -m pip check`: nenhuma dependência quebrada; `git diff --check`: passou.
+O PCAP gerado por `labs/packet_headers.py` foi lido por `tcpdump -nn -vvv -r`
+e pela CLI: ambos indicaram 192.0.2.1:12345 → 192.0.2.2:80, SYN, sequência 1,
+janela 1024, TTL 64 e comprimento IP 40; tcpdump confirmou checksum TCP correto
+e payload de tamanho zero. NetAtlas informou frame de 54 bytes.
+
+Wireshark/tshark, Bandit e Gitleaks estão ausentes; comparação com Wireshark
+não executada, com procedimento manual em `packet-analysis.md`. `pip-audit`
+não foi executado por exigir rede, vedada nos checks. `pip check` não verifica
+vulnerabilidades conhecidas. Ruff com regras S nos arquivos novos identificou
+S603 em `subprocess.Popen`: revisão confirmou argumentos em lista, sem shell,
+interface pertencente à lista local, contagem validada e filtro fixo. O helper
+precisa ser instalado e autorizado pelo administrador; não há configuração de
+privilégios automática. Captura real e interoperabilidade com outros formatos
+não foram validadas. Limitações da captura restrita estão explicitadas no guia.
+
+Checks finais M05: `ruff check .` passou; `ruff format --check .` passou
+(41 arquivos); filtro BPF fixo compilado offline com `tcpdump -r ... -d`,
+sem acesso a interfaces.

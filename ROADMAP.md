@@ -31,12 +31,14 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Diagnóstico web em etapas DNS/ICMP/TCP/TLS/HTTP, com evidências e hipóteses separadas.
 - Limites, autorização, material educacional e experimentos de sockets em `docs/protocols.md` e `labs/`.
 
-## M05 — Observabilidade
+## M05 — Packet Analysis (implementada)
 
-- Histórico de medições, evolução do inventário e observabilidade controlada pelo operador.
+- PCAP Ethernet clássico validado, cabeçalhos, filtros, fluxos e estatísticas JSON.
+- Captura autorizada restrita a SYN IPv4 sem payload via helper separado.
+- Limites e lacunas em `docs/packet-analysis.md`.
 
 ## M06+ — Expansão guiada por uso
 
-- Avaliar PCAP, rotas, SNMP, Wi-Fi, topologia, API, dashboard e agentes remotos em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
+- Avaliar observabilidade histórica, rotas, SNMP, Wi-Fi, topologia, API, dashboard e agentes remotos em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
 
 As milestones futuras são propostas, não funcionalidades já disponíveis nem compromissos de prazo.
