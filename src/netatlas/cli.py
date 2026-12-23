@@ -13,6 +13,7 @@ from netatlas.diagnostics import observed_rates, performance, ping, throughput
 from netatlas.discovery import devices, scan
 from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
+from netatlas.packets import PROTOCOLS, analyze, capture
 from netatlas.protocols import http_check, tcp_check, tls_check, udp_check, web_check
 from netatlas.routing import route_for, routing_table, trace
 
@@ -118,6 +119,21 @@ def build_parser() -> argparse.ArgumentParser:
     trace_parser.add_argument("--timeout", type=float, default=1.0)
     trace_parser.add_argument("--interval", type=float, default=0.2)
     trace_parser.add_argument("--interface")
+    packets = commands.add_parser("packets", help="análise PCAP e captura restrita")
+    actions = packets.add_subparsers(dest="packet_action", required=True)
+    actions.add_parser("interfaces", help="interfaces locais disponíveis")
+    live = actions.add_parser("capture", help="capturar SYN IPv4 sem payload")
+    live.add_argument("--interface", required=True)
+    live.add_argument("--authorized", action="store_true", required=True)
+    live.add_argument("--duration", type=float, default=5)
+    live.add_argument("--count", type=int, default=1000)
+    for name in ("analyze", "statistics"):
+        offline = actions.add_parser(name, help="ler PCAP Ethernet clássico")
+        offline.add_argument("file", type=Path)
+        offline.add_argument("--count", type=int, default=1000)
+        offline.add_argument("--protocol", choices=PROTOCOLS)
+        offline.add_argument("--host")
+        offline.add_argument("--port", type=int)
     _add_protocol_parser(commands)
     return parser
 
@@ -218,7 +234,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     try:
-        if args.command == "interfaces":
+        if args.command == "packets":
+            if args.packet_action == "interfaces":
+                result = list_interfaces()
+            elif args.packet_action == "capture":
+                result = capture(
+                    args.interface,
+                    authorized=args.authorized,
+                    duration=args.duration,
+                    count=args.count,
+                )
+            else:
+                result = analyze(
+                    args.file,
+                    count=args.count,
+                    protocol=args.protocol,
+                    host=args.host,
+                    port=args.port,
+                )
+                if args.packet_action == "statistics":
+                    result = {k: v for k, v in result.items() if k != "packets"}
+        elif args.command == "interfaces":
             result = list_interfaces()
         elif args.command == "gateway":
             result = default_gateway()

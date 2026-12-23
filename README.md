@@ -59,3 +59,7 @@ O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu auto
 - [Roadmap](ROADMAP.md)
 - [Como contribuir](CONTRIBUTING.md)
 - [Instruções para agentes e contribuidores](AGENTS.md)
+
+A M05 adiciona `netatlas packets interfaces`, `capture`, `analyze` e `statistics`.
+Consulte [Packet Analysis](docs/packet-analysis.md) para análise PCAP, filtros,
+JSON, limites e a captura restrita de SYN IPv4 sem payload.

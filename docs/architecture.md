@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00 a M04 estão implementadas, enquanto M05 e as etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00 a M05 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -81,3 +81,14 @@ Não há banco, API, frontend ou daemon. M01 a M04 enviam tráfego somente em co
 ## Escopo de segurança e autorização
 
 O operador deve possuir a rede/sistema ou obter autorização explícita do responsável. Funcionalidades futuras devem declarar alvos, tráfego gerado, privilégios, limites e tratamento de dados. Coletas devem ser proporcionais ao caso de uso e dados reais não devem ir para fixtures ou logs públicos. Detalhes de tráfego e limites constam em `docs/network-diagnostics.md`, `docs/discovery.md`, `docs/addressing-routing.md` e `docs/protocols.md`.
+
+## M05 — Packet Analysis
+
+`netatlas.packets` implementa leitura limitada de PCAP clássico Ethernet,
+interpretação de cabeçalhos, filtros, fluxos bidirecionais e estatísticas JSON.
+O parser mantém somente metadados permitidos; bytes brutos são transitórios.
+Não há dependências Python novas: Scapy foi dispensado neste subconjunto.
+Captura usa o helper externo opcional `tcpdump`, separado do Python sem root,
+e admite apenas SYN IPv4 com cabeçalhos fixos e sem payload. A M05 solicitada
+substitui a proposta anterior de observabilidade histórica; esta permanece futura.
+Consulte [packet-analysis.md](packet-analysis.md) para limites e fundamentos.
