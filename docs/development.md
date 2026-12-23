@@ -26,6 +26,7 @@ netatlas addressing --help
 netatlas routing --help
 netatlas protocols --help
 netatlas diagnostics web --help
+netatlas monitor --help
 ```
 
 `argparse` apresenta erro e uso para opções inválidas. Sem subcomando, a CLI mostra ajuda e termina com status 0. Consulte [network-diagnostics.md](network-diagnostics.md), [discovery.md](discovery.md), [addressing-routing.md](addressing-routing.md) e [protocols.md](protocols.md) para M01 a M04, respectivamente.
@@ -220,3 +221,55 @@ não foram validadas. Limitações da captura restrita estão explicitadas no gu
 Checks finais M05: `ruff check .` passou; `ruff format --check .` passou
 (41 arquivos); filtro BPF fixo compilado offline com `tcpdump -r ... -d`,
 sem acesso a interfaces.
+
+## Execução nesta M06
+
+Foram revisados os contratos dos módulos existentes, a cobertura e documentação
+M00–M05 e os registros de revisão dos PRs 1–9. As consultas ao GitHub não
+retornaram comentários de conversa, comentários inline ou corpos de revisão.
+A autoria e a publicação de PR não fazem parte desta implementação.
+
+A configuração, as sondas, a coleta passiva, os relógios, as esperas e o estado
+Wi-Fi foram exercitados com dados sintéticos. Nenhum destino ou interface real
+foi sondado/capturado; os testes mantêm a proibição de sockets e resolução real.
+O laboratório `network_controls.py` e a ajuda `monitor`/`monitor run` foram
+executados offline. O exemplo JSON documental foi validado pelo parser em teste.
+
+| Check | Resultado real |
+| --- | --- |
+| `pytest -q` | 234 testes passaram, incluindo regressão M00–M05 e integração CLI M06 |
+| `ruff check .` | passou |
+| `ruff format --check .` | passou: 50 arquivos |
+| Ruff `--select S` nos módulos novos M06 e no laboratório | passou |
+| Ruff `--select S` em `src/netatlas` e `labs` completos | três achados anteriores à M06, descritos abaixo |
+| `python -m pip check` | nenhuma dependência quebrada |
+| `git diff --check` | passou |
+| Laboratório offline VLAN/PAT/acesso/QoS | destinatário da mesma VLAN, portas PAT distintas e 12 unidades atendidas sem perda/duplicação |
+
+A autorrevisão conferiu validação antes de tráfego, escopo por host/porta e
+interface, ausência de scan Wi-Fi e de payload/identificadores desnecessários,
+TCP sem dados de aplicação, TLS padrão validado e estados inconclusivos sem
+inferência de ataque. Conferiu confirmação de abertura/recuperação, deduplicação
+de eventos, baseline relativa de RTT, política de serviço fechado e validade
+TLS. A regra require_tls para sonda TCP sinaliza falta de verificação TLS na
+configuração, não uma prova de serviço em texto claro.
+
+Os testes também cobrem cadência persistente após reinício, exclusão de execução
+concorrente, leitura de relatório durante lock, Ctrl+C/SIGTERM e Event, parada
+antes do próximo serviço, descarte de mudanças interrompidas antes do commit,
+falha de escrita preservando o histórico, rejeição de JSON/estado aninhado
+inválido, symlink/FIFO/permissões inadequadas e retenção por idade, quantidade e
+bytes. Não há validação de interoperabilidade com equipamento Wi-Fi real,
+serviço TLS real ou disponibilidade sustentada: as integrações de medição foram
+substituídas por fixtures. `iw` está ausente e `wpa_cli` está disponível, mas não
+foi executado contra uma interface real. Fallback, desconexão e indisponibilidade
+foram testados por fixtures.
+
+Os três achados da varredura de segurança completa são S603 em
+`interfaces._run` e no helper de captura M05 (argumentos em lista, sem shell,
+com validação pelos chamadores) e S105 no nome `token` do parser de traceroute,
+sem senha. Nenhuma regra foi suprimida globalmente. Bandit/Gitleaks não estão
+instalados. `pip-audit` não foi executado porque usa rede, proibida para checks;
+`pip check` só verifica consistência. As consultas de revisão de PR são leitura
+do processo de desenvolvimento, não testes de rede do produto. Os limites
+operacionais e de retenção estão em [monitoring-security.md](monitoring-security.md).

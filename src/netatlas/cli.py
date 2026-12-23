@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Event
 
 from netatlas import __version__
 from netatlas.addressing import cidr, classify, from_binary, subnet, vlsm
@@ -13,6 +15,9 @@ from netatlas.diagnostics import observed_rates, performance, ping, throughput
 from netatlas.discovery import devices, scan
 from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
+from netatlas.monitor_store import load_config
+from netatlas.monitoring import report as monitor_report
+from netatlas.monitoring import run_monitor
 from netatlas.packets import PROTOCOLS, analyze, capture
 from netatlas.protocols import http_check, tcp_check, tls_check, udp_check, web_check
 from netatlas.routing import route_for, routing_table, trace
@@ -134,6 +139,17 @@ def build_parser() -> argparse.ArgumentParser:
         offline.add_argument("--protocol", choices=PROTOCOLS)
         offline.add_argument("--host")
         offline.add_argument("--port", type=int)
+    monitor = commands.add_parser(
+        "monitor", help="monitoramento periódico e auditoria básica"
+    )
+    monitor_actions = monitor.add_subparsers(dest="monitor_action", required=True)
+    run = monitor_actions.add_parser("run", help="executar ciclos autorizados")
+    run.add_argument("--config", type=Path, required=True)
+    run.add_argument("--authorized", action="store_true", required=True)
+    run.add_argument("--cycles", type=int, default=1)
+    saved = monitor_actions.add_parser("report", help="resumo offline do histórico")
+    for action in (run, saved):
+        action.add_argument("--state-file", type=Path)
     _add_protocol_parser(commands)
     return parser
 
@@ -169,6 +185,25 @@ def _add_protocol_parser(commands: argparse._SubParsersAction) -> None:
     for action in (tcp, udp, dns, http, tls):
         action.add_argument("--authorized", required=True, action="store_true")
         action.add_argument("--timeout", type=float, default=5.0)
+
+
+def _monitor_result(args: argparse.Namespace) -> object:
+    if args.monitor_action == "report":
+        return monitor_report(args.state_file)
+    config = load_config(args.config)
+    stop = Event()
+    previous = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, lambda signum, frame: stop.set())
+    try:
+        return run_monitor(
+            config,
+            authorized=args.authorized,
+            path=args.state_file,
+            cycles=args.cycles,
+            stop=stop,
+        )
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def _protocol_result(args: argparse.Namespace) -> object:
@@ -234,7 +269,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     try:
-        if args.command == "packets":
+        if args.command == "monitor":
+            result = _monitor_result(args)
+        elif args.command == "packets":
             if args.packet_action == "interfaces":
                 result = list_interfaces()
             elif args.packet_action == "capture":

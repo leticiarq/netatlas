@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00 a M05 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00 a M06 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -90,5 +90,16 @@ O parser mantém somente metadados permitidos; bytes brutos são transitórios.
 Não há dependências Python novas: Scapy foi dispensado neste subconjunto.
 Captura usa o helper externo opcional `tcpdump`, separado do Python sem root,
 e admite apenas SYN IPv4 com cabeçalhos fixos e sem payload. A M05 solicitada
-substitui a proposta anterior de observabilidade histórica; esta permanece futura.
+substitui a proposta anterior de observabilidade histórica; ela é integrada na M06 abaixo.
 Consulte [packet-analysis.md](packet-analysis.md) para limites e fundamentos.
+
+## M06 — Monitoramento e auditoria básica
+
+`monitor_config` valida o escopo e as políticas, `monitoring` integra M01/M02/M04
+em ciclos seriais e calcula transições de alertas, `monitor_store` limita e
+persiste snapshots privados com retenção e lock por arquivo, e `wireless`
+consulta o enlace atual via iw/wpa_cli sem scan. A CLI oferece `monitor run`
+e `monitor report`; não há daemon, servidor, banco ou dependência nova.
+M03/M05 continuam sob demanda e não geram tráfego automaticamente pelo monitor.
+O material em [monitoring-security.md](monitoring-security.md) descreve campos,
+limitações, privacidade e hipóteses; não há firewall, IDS, IPS ou SIEM próprio.

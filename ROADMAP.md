@@ -37,8 +37,15 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Captura autorizada restrita a SYN IPv4 sem payload via helper separado.
 - Limites e lacunas em `docs/packet-analysis.md`.
 
-## M06+ — Expansão guiada por uso
+## M06 — Network Monitoring & Security (implementada)
 
-- Avaliar observabilidade histórica, rotas, SNMP, Wi-Fi, topologia, API, dashboard e agentes remotos em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
+- Ciclos seriais autorizados de ICMP/serviços, taxas locais e vizinhos passivos.
+- Histórico privado com retenção, confirmação/recuperação de alertas e auditoria TLS.
+- Estado Wi-Fi quando disponível, relatórios JSON e laboratório offline.
+- Escopo e limitações em `docs/monitoring-security.md`.
+
+## M07+ — Expansão guiada por uso
+
+- Avaliar SNMP, topologia, API, dashboard, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
 
 As milestones futuras são propostas, não funcionalidades já disponíveis nem compromissos de prazo.

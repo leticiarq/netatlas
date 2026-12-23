@@ -63,3 +63,7 @@ O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu auto
 A M05 adiciona `netatlas packets interfaces`, `capture`, `analyze` e `statistics`.
 Consulte [Packet Analysis](docs/packet-analysis.md) para análise PCAP, filtros,
 JSON, limites e a captura restrita de SYN IPv4 sem payload.
+
+A M06 adiciona `netatlas monitor run` e `netatlas monitor report`: ciclos
+autorizados, histórico com retenção, estado Wi-Fi e auditoria básica de serviços.
+Veja [monitoramento e segurança](docs/monitoring-security.md).
