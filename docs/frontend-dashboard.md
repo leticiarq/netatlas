@@ -78,7 +78,14 @@ O layout é fluido e respeita redução de movimento; não depende de cor sozinh
 | Histórico (`#history`) | Diagnósticos persistidos com destino e resumo, e amostras do monitoramento. |
 | Alertas (`#alerts`) | Alertas ativos de políticas e eventos, incluindo novos dispositivos, sem tratá-los como ataque. |
 | Configurações (`#settings`) | Consulta do escopo autorizado, limites da API, limites do monitor e retenção efetiva, sem alterar a política do servidor. |
-| Ajuda (`#help`) | Passo a passo de cada ferramenta, com link para a tela correspondente. |
+| Aprender, Protocolos, Laboratórios, Glossário e Referências (`#learning`, `#protocols`, `#labs`, `#glossary`, `#references`) | Área educacional: artigos, biblioteca de protocolos, simulações no navegador e experimentos reais que reutilizam os formulários das ferramentas. Ver [educational-area.md](educational-area.md). |
+| Central de ajuda (`#help`) | Visão geral da plataforma, guia de cada ferramenta e roteiros de solução de problemas, com links para as telas. |
+
+A navegação agrupa as telas em Ferramentas, Conhecimento e Suporte; os grupos
+podem ser recolhidos e o grupo da página atual se abre sozinho. Cada ferramenta
+mostra o painel **Aprenda com esta ferramenta**, e os resultados de diagnóstico
+trazem uma interpretação determinística (fatos, causas possíveis, pontos
+inconclusivos e limitações).
 
 Todas as telas de diagnóstico usam o mesmo layout: formulário à esquerda,
 resultado à direita e histórico abaixo; consentimento é obrigatório antes de
