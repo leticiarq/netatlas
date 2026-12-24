@@ -21,8 +21,11 @@ test("lockfile pins registry artifacts with integrity and limits production depe
 });
 
 test("app sources have no persistent credential storage, HTML injection or dynamic execution", async () => {
-  for (const name of await readdir(new URL("src/", web))) {
-    if (!/\.(js|jsx)$/.test(name)) continue;
+  // Recursive: the knowledge area keeps its sources in nested folders.
+  const names = await readdir(new URL("src/", web), { recursive: true });
+  const sources = names.filter((name) => /\.(js|jsx)$/.test(name));
+  assert.ok(sources.some((name) => name.includes("knowledge")));
+  for (const name of sources) {
     const source = await readFile(new URL(`src/${name}`, web), "utf8");
     assert.doesNotMatch(
       source,
