@@ -80,7 +80,7 @@ desconhecidos, coerção de strings para números e booleanos no lugar de númer
 | `GET /devices` | Inventário persistido paginado. |
 | `POST /devices/refresh` | Sem corpo; atualiza observações a partir de vizinhos REACHABLE M02, sem scan. |
 | `POST /diagnostics/connectivity` | `{ "host": "192.0.2.1", "timeout": 2 }`; um ICMP Echo, intervalo 0,2 s. |
-| `POST /diagnostics/protocols` | `{ "host": "192.0.2.1", "port": 443, "protocol": "tls", "timeout": 2 }`. Protocolos: tcp, tls, udp_dns, dns, http, https. DNS admite `domain`, padrão example.test. |
+| `POST /diagnostics/protocols` | `{ "host": "192.0.2.1", "port": 443, "protocol": "tls", "timeout": 2 }`. Protocolos: tcp, tls, udp_dns, dns, http, https. DNS admite `domain`, padrão example.test, e `record_types` opcional (subconjunto sem repetição de A, AAAA, CNAME, MX, TXT; ausente consulta os cinco; recusado com 422 em outros protocolos). |
 | `POST /addressing/address` | `{ "address": "2001:db8::1" }`; classificação M03, sem sondas. |
 | `POST /addressing/cidr` | `{ "networks": ["192.0.2.0/24"], "new_prefix": 25 }`; agregação, sobreposição, subdivisão; `supernet_prefix` alternativo. |
 | `POST /addressing/vlsm` | `{ "network": "192.0.2.0/24", "requirements": ["100", "50"], "point_to_point": false }`; demandas inteiras ou texto decimal positivo exato de até 39 dígitos. |

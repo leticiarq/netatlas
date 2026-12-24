@@ -205,6 +205,30 @@ def test_protocol_dispatch(client, monkeypatch, protocol):
     assert len(calls) == 1
 
 
+def test_dns_record_type_selection(client, monkeypatch):
+    calls = []
+
+    def check(*args, **kwargs):
+        calls.append(kwargs)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(api, "dns_check", check)
+    body = {"protocol": "dns", "host": HOST, "port": 53, "domain": "example.test"}
+    assert client.post("/api/v1/diagnostics/protocols", json=body).status_code == 200
+    assert calls[-1]["record_types"] is None
+    body["record_types"] = ["AAAA", "MX"]
+    assert client.post("/api/v1/diagnostics/protocols", json=body).status_code == 200
+    assert calls[-1]["record_types"] == ["AAAA", "MX"]
+    for invalid in (["SOA"], [], ["A", "A"], ["A", "AAAA", "CNAME", "MX", "TXT", "A"]):
+        body["record_types"] = invalid
+        response = client.post("/api/v1/diagnostics/protocols", json=body)
+        assert response.status_code == 422, invalid
+    body.update(protocol="tcp", record_types=["A"])
+    response = client.post("/api/v1/diagnostics/protocols", json=body)
+    assert response.status_code == 422
+    assert len(calls) == 2
+
+
 def test_trace_tls_and_packets(client, monkeypatch):
     monkeypatch.setattr(
         api.routing, "trace", lambda *a, **k: {"hops": [], "budget": k["max_hops"]}
