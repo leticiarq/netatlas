@@ -24,6 +24,7 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
+from starlette.staticfiles import StaticFiles
 
 from netatlas import (
     addressing,
@@ -35,6 +36,8 @@ from netatlas import (
     routing,
 )
 from netatlas.api_schemas import (
+    AddressRequest,
+    CIDRRequest,
     Destination,
     Error,
     MonitorRequest,
@@ -44,6 +47,7 @@ from netatlas.api_schemas import (
     Result,
     SubnetRequest,
     TraceRequest,
+    VLSMRequest,
 )
 from netatlas.api_settings import Settings
 from netatlas.dns_protocol import dns_check
@@ -55,6 +59,7 @@ from netatlas.persistence import Store
 from netatlas.protocol_support import validate_host
 
 LOG = logging.getLogger("netatlas.api")
+WEB_DIST = Path(__file__).parent / "web" / "dist"
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 
@@ -122,6 +127,9 @@ class RequestBoundary:
             and b"origin" in headers
             and b"access-control-request-method" in headers
         )
+        public_ui = scope.get("method") in {"GET", "HEAD"} and scope["path"].startswith(
+            "/ui/"
+        )
         # Docs and OpenAPI contain no private state. Every other path authenticates
         # before buffering a body, including nonexistent paths.
         if (
@@ -132,6 +140,7 @@ class RequestBoundary:
                 "/docs/oauth2-redirect",
             }
             and not preflight
+            and not public_ui
             and not secrets.compare_digest(supplied, expected)
         ):
             await reject(401, "autenticação necessária")
@@ -184,6 +193,33 @@ class RequestBoundary:
                 nonlocal started
                 if message["type"] == "http.response.start":
                     started = True
+                    security_headers = message.setdefault("headers", [])
+                    security_headers.extend(
+                        [
+                            (b"x-content-type-options", b"nosniff"),
+                            (b"referrer-policy", b"no-referrer"),
+                            (b"cache-control", b"no-store"),
+                        ]
+                    )
+                    # Swagger uses its own CDN/inline bootstrap. Scope the strict
+                    # self-only policy to the bundled UI, preserving M07 docs.
+                    if scope["path"].startswith("/ui/"):
+                        security_headers.append(
+                            (
+                                b"content-security-policy",
+                                (
+                                    b"default-src 'self'; "
+                                    b"script-src 'self'; "
+                                    b"style-src 'self'; "
+                                    b"connect-src 'self'; "
+                                    b"img-src 'self' data:; "
+                                    b"object-src 'none'; "
+                                    b"base-uri 'none'; "
+                                    b"form-action 'self'; "
+                                    b"frame-ancestors 'none'"
+                                ),
+                            ),
+                        )
                 await send(message)
 
             try:
@@ -215,10 +251,14 @@ class Backend:
 
     def execute(self, kind: str, call: Callable[[], Any]) -> Result:
         with self.operation():
-            data = call()
+            # Engine flows contain endpoint tuples. Normalize through JSON at
+            # the transport boundary, preserving exact Python integers and the
+            # same shape already used by the CLI and SQLite serializer.
+            data = json.loads(json.dumps(call(), allow_nan=False))
+            result = Result(data=data)
             with self.store.transaction() as db:
                 self.store.put(db, "diagnostics", {"kind": kind, "result": data})
-            return Result(data=data)
+            return result
 
     def config(self, raw: dict[str, Any]) -> MonitorConfig:
         config = parse_config(raw)
@@ -433,6 +473,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def subnet(body: SubnetRequest) -> Result:
         return backend().execute("subnet", lambda: addressing.subnet(body.network))
 
+    @router.post("/addressing/address", response_model=Result)
+    def address(body: AddressRequest) -> Result:
+        return backend().execute("address", lambda: addressing.classify(body.address))
+
+    @router.post("/addressing/cidr", response_model=Result)
+    def cidr(body: CIDRRequest) -> Result:
+        return backend().execute(
+            "cidr",
+            lambda: addressing.cidr(
+                body.networks,
+                new_prefix=body.new_prefix,
+                supernet_prefix=body.supernet_prefix,
+            ),
+        )
+
+    @router.post("/addressing/vlsm", response_model=Result)
+    def vlsm(body: VLSMRequest) -> Result:
+        return backend().execute(
+            "vlsm",
+            lambda: addressing.vlsm(
+                body.network,
+                [int(value) for value in body.requirements],
+                point_to_point=body.point_to_point,
+            ),
+        )
+
     @router.post("/routing/trace", response_model=Result)
     def trace(body: TraceRequest) -> Result:
         host = settings.authorize(body.host)
@@ -458,7 +524,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with tempfile.TemporaryDirectory(dir=settings.state_dir) as directory:
                 path = Path(directory) / "input.pcap"
                 path.write_bytes(raw)
-                return packets.analyze(path, count=body.count)
+                return packets.analyze(
+                    path,
+                    count=body.count,
+                    protocol=body.protocol,
+                    host=body.host,
+                    port=body.port,
+                )
 
         return backend().execute("packets", call)
 
@@ -479,6 +551,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @router.get("/settings/monitor", response_model=Result)
     def configuration() -> Result:
         return Result(data=backend().store.get("settings", "monitor_config"))
+
+    @router.get("/settings/server", response_model=Result)
+    def server_configuration() -> Result:
+        # Credentials and filesystem paths never cross the HTTP boundary.
+        return Result(
+            data={
+                "allowed_networks": settings.allowed_networks,
+                "allowed_ports": settings.allowed_ports,
+                "allow_remote": settings.allow_remote,
+                "requests_per_minute": settings.requests_per_minute,
+                "max_body_bytes": settings.max_body_bytes,
+                "retention_rows": settings.retention_rows,
+                "capture_available": False,
+                "monitor_limits": {
+                    "targets": 4,
+                    "services": 4,
+                    "interfaces": 2,
+                    "interval_seconds": 5,
+                    "timeout_seconds": 2,
+                    "max_samples": 100,
+                    "retention_days": 90,
+                },
+            }
+        )
 
     @router.post("/monitoring/run", response_model=Result)
     def run_monitor() -> Result:
@@ -529,6 +625,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         add_page(path, table)
     app.include_router(router)
+    if (WEB_DIST / "index.html").is_file():
+        app.mount("/ui", StaticFiles(directory=WEB_DIST, html=True), name="dashboard")
     if settings.cors_origins:
         app.add_middleware(
             APIAccessCORS,

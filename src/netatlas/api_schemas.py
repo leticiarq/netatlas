@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 
 class Input(BaseModel):
@@ -31,9 +31,33 @@ class SubnetRequest(Input):
     network: str = Field(min_length=1, max_length=64)
 
 
+class AddressRequest(Input):
+    address: str = Field(min_length=1, max_length=64)
+
+
+class CIDRRequest(Input):
+    networks: list[str] = Field(min_length=1, max_length=256)
+    new_prefix: int | None = Field(default=None, ge=0, le=128)
+    supernet_prefix: int | None = Field(default=None, ge=0, le=128)
+
+
+class VLSMRequest(Input):
+    network: str = Field(min_length=1, max_length=64)
+    # Decimal text preserves host counts beyond JavaScript integer precision.
+    requirements: list[
+        int | Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,38}$")]
+    ] = Field(min_length=1, max_length=256)
+    point_to_point: bool = False
+
+
 class PacketRequest(Input):
     pcap_base64: str = Field(min_length=1, max_length=1_500_000)
     count: int = Field(default=100, ge=1, le=1000)
+    protocol: (
+        Literal["Ethernet", "ARP", "IPv4", "IPv6", "ICMP", "TCP", "UDP", "DNS"] | None
+    ) = None
+    host: str | None = Field(default=None, max_length=64)
+    port: int | None = Field(default=None, ge=0, le=65535)
 
 
 class ServiceRequest(Input):
