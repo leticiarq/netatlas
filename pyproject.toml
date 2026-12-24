@@ -14,14 +14,17 @@ authors = [{ name = "NetAtlas contributors" }]
 dependencies = ["dnspython>=2.8,<3"]
 
 [project.optional-dependencies]
+api = ["fastapi>=0.115,<1", "pydantic>=2.9,<3", "uvicorn>=0.30,<1"]
 dev = [
     "pytest>=9.0.3,<10",
+    "httpx>=0.28,<1",
     "ruff>=0.11,<1",
     "pip-audit>=2.8,<3",
 ]
 
 [project.scripts]
 netatlas = "netatlas.cli:main"
+netatlas-api = "netatlas.api:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

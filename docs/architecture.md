@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00 a M06 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00 a M07 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -52,7 +52,7 @@ Estes são objetivos do produto; M00 a M06 estão implementadas dentro dos limit
 | `netatlas.dns_protocol` | Consultas DNS com dnspython, limites de registros e resolução fixada para conexões. |
 | `netatlas.protocols` | TCP, UDP DNS/echo, HTTP, TLS validado e diagnóstico web em etapas. |
 
-Não há banco, API, frontend ou daemon. M01 a M04 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. A CLI usa `argparse`; M04 usa sockets, ssl e http.client da biblioteca padrão e dnspython para DNS.
+A M07 acrescenta API e SQLite conforme a seção abaixo; não há frontend ou daemon. M01 a M04 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. A CLI usa `argparse`; M04 usa sockets, ssl e http.client da biblioteca padrão e dnspython para DNS.
 
 ## Decisões e alternativas
 
@@ -63,7 +63,7 @@ Não há banco, API, frontend ou daemon. M01 a M04 enviam tráfego somente em co
 - **MIT:** licença permissiva e curta para facilitar adoção e redistribuição. Confirmar autoria e escolha de licença antes de uma publicação formal.
 - **Endereçamento com `ipaddress`:** a biblioteca padrão valida os formatos e define as operações CIDR; aritmética de limites evita enumerar redes enormes. Cálculos binários manuais ficam em `labs/`.
 - **Rotas via iproute2:** a consulta do kernel considera regras e tabelas reais; não simulamos sua decisão com os algoritmos dos labs. Traceroute usa o utilitário Linux com UDP, sem DNS, com sondas serializadas e timeout global.
-- **dnspython na M04:** consultas MX/TXT/CNAME e transporte DNS com timeout exigem uma implementação DNS completa que a biblioteca padrão não oferece. A dependência evita criar um parser próprio; não há outras dependências de runtime.
+- **dnspython na M04:** consultas MX/TXT/CNAME e transporte DNS com timeout exigem uma implementação DNS completa que a biblioteca padrão não oferece. A dependência evita criar um parser próprio; na M04 não havia outras dependências de runtime; a M07 usa o extra opcional `api`.
 - **HTTP direto e sem redirecionamento automático:** uma conexão ao IP resolvido conserva o hostname original para TLS e Host. O servidor não expande o escopo autorizado por Location; limites de bytes e deadline se aplicam também a leituras fragmentadas.
 - **TLS padrão seguro:** `ssl.create_default_context()` preserva validação de cadeia, hostname e datas. Não há repetição com contexto sem verificação. As fases do diagnóstico web compartilham a conexão TCP/TLS para relacionar as evidências à mesma amostra.
 
@@ -99,7 +99,31 @@ Consulte [packet-analysis.md](packet-analysis.md) para limites e fundamentos.
 em ciclos seriais e calcula transições de alertas, `monitor_store` limita e
 persiste snapshots privados com retenção e lock por arquivo, e `wireless`
 consulta o enlace atual via iw/wpa_cli sem scan. A CLI oferece `monitor run`
-e `monitor report`; não há daemon, servidor, banco ou dependência nova.
+e `monitor report`; a M06 isolada não acrescentou daemon, servidor, banco ou dependência nova.
 M03/M05 continuam sob demanda e não geram tráfego automaticamente pelo monitor.
 O material em [monitoring-security.md](monitoring-security.md) descreve campos,
 limitações, privacidade e hipóteses; não há firewall, IDS, IPS ou SIEM próprio.
+
+
+## M07 — Backend & Persistence
+
+`api` oferece uma factory FastAPI e entrypoint local; `api_schemas` define o
+contrato de transporte e `api_settings` configura autenticação e escopo pelo
+ambiente. `persistence` guarda JSON versionado do motor em seis tabelas SQLite,
+com transações, privacidade, retenção e conexões curtas. O extra opcional `api`
+introduz FastAPI, Pydantic e Uvicorn somente para a implantação HTTP; a CLI
+continua usando seus módulos existentes.
+
+O adaptador reutiliza as APIs públicas de cálculo, sondas, descoberta, PCAP e
+monitoramento. Snapshots M02/M06 são restaurados em temporários privados e
+confirmados no SQLite junto às projeções; não existe uma segunda implementação
+de inventário ou de regras de alerta. O helper privado `_save` do inventário
+é reutilizado para restaurar seu formato sem duplicar a escrita atômica.
+
+Uma instância por diretório e uma operação do motor por processo mantêm o modelo
+serial. Consultas históricas podem ocorrer durante uma sonda. Sem filas, daemon,
+Redis, Celery, PostgreSQL ou microsserviços. A API admite apenas IPs literais de
+escopo autorizado no servidor e mantém limites mais estreitos que a CLI.
+Schemas de transporte envelopam o JSON do motor com `schema_version=1`;
+normalização e regras de negócio permanecem no motor. Veja
+[backend-api.md](backend-api.md) para os contratos e tradeoffs operacionais.

@@ -2,7 +2,9 @@
 
 NetAtlas é uma plataforma open source para ajudar pequenas empresas, administradores de infraestrutura e profissionais de TI a compreender, diagnosticar e acompanhar redes sob sua responsabilidade. O projeto combina uma ferramenta prática com material que ensina os fundamentos de redes usados por ela.
 
-O repositório contém M00 — Foundation, M01 — Network Diagnostics, M02 — Network Discovery, M03 — IP Addressing & Routing e **M04 — Network Protocols**. A próxima etapa é a M05 — Observabilidade.
+O repositório implementa M00–M07: diagnósticos, descoberta, endereçamento e rotas,
+protocolos, análise de pacotes, monitoramento, auditoria básica e backend REST
+com persistência SQLite. O escopo e os limites estão no [roadmap](ROADMAP.md).
 
 ## Requisitos
 
@@ -16,7 +18,7 @@ O repositório contém M00 — Foundation, M01 — Network Diagnostics, M02 — 
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[api,dev]'
 
 netatlas --help
 netatlas --version
@@ -31,7 +33,7 @@ netatlas protocols --help
 netatlas diagnostics web --help
 ```
 
-A instalação editável aponta o ambiente para `src/netatlas`, então mudanças no código ficam disponíveis sem reinstalar o pacote. Para usar uv, os comandos equivalentes são `uv venv` e `uv pip install -e '.[dev]'`.
+A instalação editável aponta o ambiente para `src/netatlas`, então mudanças no código ficam disponíveis sem reinstalar o pacote. Para usar uv, os comandos equivalentes são `uv venv` e `uv pip install -e '.[api,dev]'`.
 
 ## Verificações locais
 
@@ -67,3 +69,12 @@ JSON, limites e a captura restrita de SYN IPv4 sem payload.
 A M06 adiciona `netatlas monitor run` e `netatlas monitor report`: ciclos
 autorizados, histórico com retenção, estado Wi-Fi e auditoria básica de serviços.
 Veja [monitoramento e segurança](docs/monitoring-security.md).
+
+
+## Backend REST e SQLite — M07
+
+Instale `python -m pip install -e '.[api,dev]'` e configure `NETATLAS_TOKEN`
+antes de executar `netatlas-api` como usuário comum. O servidor usa
+`127.0.0.1:8000`, token obrigatório e nenhuma rede autorizada por padrão.
+OpenAPI em `/openapi.json` e Swagger em `/docs`.
+Contratos, persistência, autorização e limites: [guia da API](docs/backend-api.md).
