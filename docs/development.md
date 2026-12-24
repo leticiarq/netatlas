@@ -8,7 +8,7 @@ Com Python 3.12:
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[api,dev]'
 ```
 
 O extra `dev` mantém pytest, Ruff e pip-audit fora das dependências de runtime. As faixas compatíveis ficam no `pyproject.toml`; não existe lockfile na M00, portanto a resolução pode avançar dentro dessas faixas. Um lock pode ser adicionado quando o fluxo de release e a matriz de ambientes forem definidos.
@@ -273,3 +273,110 @@ instalados. `pip-audit` não foi executado porque usa rede, proibida para checks
 `pip check` só verifica consistência. As consultas de revisão de PR são leitura
 do processo de desenvolvimento, não testes de rede do produto. Os limites
 operacionais e de retenção estão em [monitoring-security.md](monitoring-security.md).
+
+## Execução nesta M07 — Backend & Persistence
+
+Lidos AGENTS.md, roadmap, arquitetura, módulos M01–M06, testes, guias e registros
+anteriores de revisão. A leitura dos comentários dos PRs 1–9 pelo conector
+GitHub retornou listas vazias. Alterações anteriores já presentes no workspace
+foram preservadas. A M07 foi autorizada explicitamente nesta etapa 08.
+
+Instalado o extra opcional API com FastAPI 0.168.4, Pydantic 2.14.4 e Uvicorn
+0.58.0, além de httpx 0.29.0 no extra de desenvolvimento. A tentativa offline
+sem isolamento de build falhou porque setuptools não estava no venv; a
+instalação editável normal com isolamento de build passou e registrou
+`netatlas-api`. Instalação de dependências e consultas documentais/de revisão
+são preparação do desenvolvimento; os checks do produto não sondaram a rede.
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 295 testes passaram; 61 novos testes M07 e regressão dos 234 existentes. |
+| `ruff check .` | Passou. |
+| `ruff format --check .` | Passou, 57 arquivos. |
+| `git diff --check` | Passou. |
+| `python -m pip check` | Nenhuma dependência quebrada. |
+| Instalação `.[api,dev]` | Passou; entrypoint netatlas-api registrado. |
+| OpenAPI gerado em processo | 18 caminhos, schemas de entrada/saída e HTTPBearer presentes. |
+| Runner com Uvicorn substituído | Bind 127.0.0.1, um worker, sem access log, sem proxy headers. Nenhum socket INET aberto. |
+| CLI `--help` e `--version` | Passaram; versão 0.1.0. |
+| Ruff `--select S` em src/netatlas e labs | 10 achados revisados: sete novos S608 e os três anteriores da M06. |
+
+Starlette emitiu um aviso de depreciação de seu TestClient com httpx, recomendando
+httpx2 para uma migração futura. Os testes passaram; nenhuma regra de warnings
+foi suprimida. O runtime da API não usa httpx.
+
+A autorrevisão dos sete S608 confirmou identificadores SQL provenientes somente
+de `TABLES` (allowlist fixa) ou da tupla literal das projeções do monitor. Dados,
+chaves, limites e offsets usam parâmetros SQLite. A entrada HTTP não seleciona
+identificadores SQL; testes cobrem rejeição de nome de tabela malicioso e chave
+com SQL tratado como dado. Não houve supressão global ou local da regra. Os três
+achados anteriores são S603 nos helpers de subprocessos M01/M05, com listas de
+argumentos e validação, e S105 na variável `token` do parser de traceroute.
+
+Conferidos token obrigatório antes de ler corpos, bind/acesso remoto explícito,
+CORS exato, rejeição de destinos não autorizados e nomes DNS, IPv4 mapeado,
+metadata link-local, campos/argumentos/caminhos arbitrários, limites de bytes e
+chunks, capacidade global e conflito de operações. Testes simulam falha de
+rede, timeout, indisponibilidade SQLite e erro inesperado; textos sensíveis de
+exceções não chegam ao corpo ou logger de tracebacks do servidor.
+
+Persistência exercitada com transações reais em diretórios temporários privados:
+rollback de todas as projeções, restauração do inventário e do monitor após
+reinício, cadência após falha de coleta, retenção por linhas e bytes, limites de
+registros, integridade SQLite, conexões fechadas também em erro, rejeição de
+symlink/diretório público e schema futuro sem downgrade. Verificados alerta e
+evento gerados pelo próprio motor M06, sem duplicar suas regras. Leituras
+históricas continuam possíveis durante uma sonda simulada. Root e segunda
+instância sobre o mesmo diretório foram recusados em testes.
+
+Bandit/Gitleaks não estão instalados. `pip-audit` não foi executado porque exige
+rede, proibida nos checks do repositório; `pip check` não verifica advisories.
+Auditoria de dependências e Gitleaks continuam configurados no CI. Não foi
+iniciado servidor real, enviado ICMP/UDP/TCP de diagnóstico, capturada interface
+ou validado TLS de um proxy/equipamento real. Testes ASGI permitem exclusivamente
+socketpair AF_UNIX para o event loop e mantêm INET/resolução real bloqueados.
+Limitações de implantação, dados sensíveis, retenção sem daemon e possível
+repetição de uma sonda após falha de persistência estão em
+[backend-api.md](backend-api.md).
+
+### Revisão complementar da M07
+
+O workspace já continha os adaptadores M07 e 295 testes aprovados. A revisão
+preservou as alterações existentes e confirmou novamente listas vazias nos
+comentários dos PRs 1–9. Foram corrigidas três fronteiras do backend:
+
+- Traceroute exige autorização de todas as portas UDP de 33434 até
+  `33434 + max_hops`, inclusive, antes de chamar o motor M03. O timeout de
+  0,5–3 s também consta no schema OpenAPI; seu padrão é 1 s.
+- Preflights CORS continuam sem Bearer, mas passam pelos limites globais de
+  frequência, tamanho, tempo e capacidade, além da política de clientes locais.
+  Rejeições usam o envelope JSON; origens explicitamente permitidas conseguem
+  ler também os erros de autenticação e admissão.
+- `subprocess.TimeoutExpired`, inclusive como causa de `DiagnosticsError`, é
+  traduzido para 504 sem expor comando, destino ou stderr.
+
+Os 21 testes adicionais cobrem essas correções, autenticação antes de receber
+o corpo, tentativa de contornar acesso remoto por X-Forwarded-For, revalidação
+do escopo salvo após reinício, opções seguras do runner e recuperação após um
+lock SQLite exclusivo real. Também verificam rejeição de FIFO, hardlink,
+arquivo público, diretório no lugar do banco e symlink do diretório de estado.
+Não foi alterada nenhuma regra de diagnóstico, inventário ou alerta do motor.
+
+| Check final | Resultado observado nesta revisão |
+| --- | --- |
+| `pytest -q` | 316 passaram em Python 3.12.3, incluindo regressão M00–M07. |
+| `ruff check .` | Passou. |
+| `ruff format --check .` | Passou, 57 arquivos. |
+| `git diff --check` | Passou. |
+| `python -m pip check` | Nenhuma dependência quebrada. |
+| Ruff `--select S` em `src/netatlas` e `labs` | Os mesmos dez achados descritos acima: sete S608, dois S603 e um S105; revisados, sem supressão. |
+| Busca estática de padrões de segredos | Sem correspondências para chaves privadas e padrões AWS, GitHub e OpenAI; não substitui Gitleaks. |
+| CLI `--help` e `--version` | Passaram, versão 0.1.0. |
+
+Permanece um aviso de depreciação do TestClient Starlette com httpx. Bandit e
+Gitleaks continuam ausentes. `pip-audit` não foi executado porque consulta a
+rede; os checks locais respeitaram a proibição de operações de rede. Não foram
+validados tráfego real, implantação pública ou TLS do proxy. A autorrevisão
+conferiu a ordem dos middlewares, ausência de acesso privado no preflight,
+autorização antes de subprocessos, erros sanitizados e rollback/retomada do
+SQLite; os limites operacionais continuam documentados no guia da API.

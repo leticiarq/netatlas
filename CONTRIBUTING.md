@@ -9,7 +9,7 @@ Use Python 3.12 e instale o projeto em modo editável com as ferramentas de dese
 ```bash
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[api,dev]'
 ```
 
 ## Antes de abrir uma contribuição

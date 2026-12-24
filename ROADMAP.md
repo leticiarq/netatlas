@@ -44,8 +44,15 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Estado Wi-Fi quando disponível, relatórios JSON e laboratório offline.
 - Escopo e limitações em `docs/monitoring-security.md`.
 
-## M07+ — Expansão guiada por uso
+## M07 — Backend & Persistence (implementada; etapa 08)
 
-- Avaliar SNMP, topologia, API, dashboard, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
+- API REST FastAPI sobre o motor M01–M06, com schemas e OpenAPI.
+- SQLite privado para inventário, diagnósticos, métricas, eventos, alertas e configurações.
+- Token obrigatório, bind local, escopo por IP/porta, limites, concorrência e timeouts.
+- Contratos, implantação e limitações em `docs/backend-api.md`.
+
+## M08+ — Expansão guiada por uso
+
+- Avaliar SNMP, topologia, dashboard, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
 
 As milestones futuras são propostas, não funcionalidades já disponíveis nem compromissos de prazo.
