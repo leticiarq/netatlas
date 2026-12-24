@@ -31,3 +31,9 @@ Thumbs.db
 # Private API persistence
 *.sqlite3
 *.sqlite3-*
+
+# Frontend dependencies and generated output
+node_modules/
+src/netatlas/web/dist/
+test-results/
+playwright-report/

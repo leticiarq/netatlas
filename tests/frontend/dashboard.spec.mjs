@@ -1,0 +1,574 @@
+import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+const require = createRequire(
+  new URL("../../src/netatlas/web/package.json", import.meta.url),
+);
+const { test, expect } = require("@playwright/test");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const token = "synthetic-browser-session-".repeat(2);
+const origin = "http://netatlas.test";
+let child, queue;
+
+async function bridge(request) {
+  return new Promise((resolve, reject) => {
+    queue.push({ resolve, reject });
+    child.stdin.write(`${JSON.stringify(request)}\n`);
+  });
+}
+async function connect(page, observed = false) {
+  await page.goto(`${origin}/ui/`);
+  await page.getByLabel("Token de acesso da API").fill(token);
+  await page.getByRole("button", { name: "Conectar ao NetAtlas" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Painel", level: 1 }),
+  ).toBeVisible();
+  if (!observed)
+    await expect(
+      page.getByText("Aguardando amostras de latência"),
+    ).toBeVisible();
+}
+async function navigate(page, id) {
+  if (await page.getByRole("button", { name: "Menu", exact: true }).isVisible())
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.locator(`nav a[href="#${id}"]`).click();
+  await expect(page.locator("main#content")).toBeFocused();
+}
+async function accessible(page) {
+  await page.evaluate(require("axe-core").source);
+  const results = await page.evaluate(async () =>
+    (
+      await window.axe.run(document, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
+      })
+    ).violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      nodes: v.nodes.map((n) => n.target),
+    })),
+  );
+  expect(results).toEqual([]);
+}
+
+test.beforeEach(async ({ context }, testInfo) => {
+  queue = [];
+  child = spawn(
+    process.env.NETATLAS_TEST_PYTHON || path.join(root, ".venv/bin/python"),
+    [path.join(root, "tests/frontend/api_bridge.py")],
+    {
+      cwd: root,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        PYTHONPATH: path.join(root, "src"),
+        NETATLAS_TEST_SCENARIO: testInfo.tags.includes("@observed")
+          ? "observed"
+          : "",
+      },
+    },
+  );
+  const lines = createInterface({ input: child.stdout });
+  lines.on("line", (line) => queue.shift()?.resolve(JSON.parse(line)));
+  child.on("exit", () => {
+    queue
+      .splice(0)
+      .forEach((item) => item.reject(new Error("ASGI bridge exited")));
+  });
+  child.stderr.on("data", () => {});
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) {
+      await route.abort();
+      throw new Error("unexpected external request");
+    }
+    let result;
+    try {
+      result = await bridge({
+        method: request.method(),
+        path: url.pathname + url.search,
+        body: request.postData(),
+        headers: {
+          authorization: request.headers().authorization || "",
+          "content-type": request.headers()["content-type"] || "",
+        },
+      });
+    } catch {
+      // Late asset requests (fonts, icons) may outlive the test's bridge.
+      await route.abort().catch(() => {});
+      return;
+    }
+    delete result.headers["content-length"];
+    await route.fulfill({
+      status: result.status,
+      headers: result.headers,
+      body: Buffer.from(result.body, "base64"),
+    });
+  });
+});
+test.afterEach(async () => {
+  const process = child;
+  process.stdin.end();
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      process.kill();
+      resolve();
+    }, 2000);
+    process.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+});
+
+test("authenticates, displays real empty state, navigates every screen accessibly, logs out", async ({
+  page,
+}) => {
+  await connect(page);
+  await expect(page).toHaveTitle("NetAtlas · Painel");
+  await expect(
+    page.locator(".sidebar").getByRole("img", { name: "NetAtlas — Painel" }),
+  ).toBeVisible();
+  // Page-level icons are fetched and decoded by Chromium. favicon.ico is
+  // checked through the same ASGI bridge: Chromium does not let Playwright
+  // route that special URL, so it is decoded from the served bytes instead.
+  const icons = await page.evaluate(async () =>
+    Promise.all(
+      [
+        ...document.querySelectorAll(
+          'link[rel~="icon"][type="image/png"], link[rel="apple-touch-icon"]',
+        ),
+      ].map(async (link) => {
+        const response = await fetch(link.href);
+        const size = await new Promise((resolve) => {
+          const image = new Image();
+          image.onload = () =>
+            resolve([image.naturalWidth, image.naturalHeight]);
+          image.onerror = () => resolve(null);
+          image.src = link.href;
+        });
+        return [
+          new URL(link.href).pathname,
+          response.status,
+          response.headers.get("content-type"),
+          size,
+        ];
+      }),
+    ),
+  );
+  expect(icons).toEqual([
+    ["/ui/favicon-32x32.png", 200, "image/png", [32, 32]],
+    ["/ui/favicon-16x16.png", 200, "image/png", [16, 16]],
+    ["/ui/apple-touch-icon.png", 200, "image/png", [180, 180]],
+  ]);
+  await expect(
+    page.locator('link[rel="icon"][href="/ui/favicon.ico"]'),
+  ).toHaveCount(1);
+  const ico = await bridge({
+    method: "GET",
+    path: "/ui/favicon.ico",
+    headers: {},
+  });
+  expect(ico.status).toBe(200);
+  expect(ico.headers["content-type"]).toBe("image/vnd.microsoft.icon");
+  expect(Buffer.from(ico.body, "base64")).toEqual(
+    readFileSync(path.join(root, "src/netatlas/web/dist/favicon.ico")),
+  );
+  expect(
+    await page.evaluate(
+      (source) =>
+        new Promise((resolve) => {
+          const image = new Image();
+          image.onload = () => resolve(image.naturalWidth > 0);
+          image.onerror = () => resolve(false);
+          image.src = source;
+        }),
+      `data:image/x-icon;base64,${ico.body}`,
+    ),
+  ).toBe(true);
+  await accessible(page);
+  await expect(
+    page.getByText("Nenhum alerta no último relatório.", { exact: false }),
+  ).toBeVisible();
+  for (const [id, title] of [
+    ["devices", "Dispositivos"],
+    ["ip-tools", "Sub-redes"],
+    ["routes", "Rotas"],
+    ["diagnostics", "Conectividade"],
+    ["latency", "Latência e perda"],
+    ["services", "Serviços e protocolos"],
+    ["packets", "Análise de pacotes"],
+    ["monitoring", "Monitoramento"],
+    ["security", "Segurança"],
+    ["history", "Histórico"],
+    ["alerts", "Alertas"],
+    ["help", "Ajuda"],
+    ["settings", "Configurações"],
+  ]) {
+    await navigate(page, id);
+    await expect(page.locator("h1")).toHaveText(title);
+    await expect(page).toHaveTitle(`NetAtlas · ${title}`);
+    await expect(
+      page.locator(`nav a[href="#${id}"][aria-current="page"]`),
+    ).toHaveText(title);
+    await accessible(page);
+  }
+  await expect(
+    page.getByText("Nenhuma rede autorizada.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Limites efetivos da API" }),
+  ).toContainText("600");
+  const storage = await page.evaluate(() => ({
+    local: localStorage.length,
+    session: sessionStorage.length,
+    cookies: document.cookie,
+  }));
+  expect(storage).toEqual({ local: 0, session: 0, cookies: "" });
+  await page.getByRole("button", { name: "Sair", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Conecte ao workspace" }),
+  ).toBeVisible();
+});
+
+test("runs IPv4, exact IPv6, CIDR and VLSM through the real FastAPI engine and persists history", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "ip-tools");
+  await page.getByLabel("Rede com prefixo IPv4 ou IPv6").fill("192.0.2.130/25");
+  await page.getByRole("button", { name: "Calcular", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: "Propriedades do cálculo" }),
+  ).toContainText("192.0.2.128/25");
+  await page.getByLabel("Rede com prefixo IPv4 ou IPv6").fill("::/0");
+  await page.getByRole("button", { name: "Calcular", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: "Propriedades do cálculo" }),
+  ).toContainText("340282366920938463463374607431768211456");
+  await page.getByLabel("Operação IP").selectOption("cidr");
+  await page.getByLabel("Redes CIDR").fill("192.0.2.0/25\n192.0.2.128/25");
+  await page.getByRole("button", { name: "Calcular", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: "Redes CIDR resultantes" }),
+  ).toContainText("192.0.2.0/24");
+  await page.getByLabel("Operação IP").selectOption("vlsm");
+  await page.getByLabel("Rede com prefixo IPv4 ou IPv6").fill("192.0.2.0/24");
+  await page.getByLabel("Demandas de hosts").fill("100,50");
+  await page.getByRole("button", { name: "Calcular", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: "Alocações VLSM" }),
+  ).toContainText("192.0.2.0/25");
+  await navigate(page, "diagnostics");
+  await expect(
+    page.getByRole("table", { name: "Histórico de diagnósticos" }),
+  ).toContainText("vlsm");
+});
+
+test("imports a synthetic PCAP and exposes the actual capture limitation", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "packets");
+  const pcap = Buffer.from(
+    "d4c3b2a1020004000000000000000000ffff000001000000",
+    "hex",
+  );
+  await page.getByLabel("Arquivo PCAP").setInputFiles({
+    name: "synthetic.pcap",
+    mimeType: "application/vnd.tcpdump.pcap",
+    buffer: pcap,
+  });
+  await page.getByRole("button", { name: "Analisar arquivo" }).click();
+  await expect(page.getByText("Fim do arquivo alcançado")).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Cabeçalhos dos pacotes analisados" }),
+  ).toContainText("Nenhuma observação");
+  await expect(
+    page.getByText("Captura não disponível pela API desta etapa."),
+  ).toBeVisible();
+  const frame = Buffer.from(
+    "0200000000020200000000010800450000280000000040060000c0000201c00002023039005000000001000000005002100000000000",
+    "hex",
+  );
+  const record = Buffer.alloc(16);
+  record.writeUInt32LE(1, 0);
+  record.writeUInt32LE(frame.length, 8);
+  record.writeUInt32LE(frame.length, 12);
+  await page.getByLabel("Arquivo PCAP").setInputFiles({
+    name: "synthetic-syn.pcap",
+    mimeType: "application/vnd.tcpdump.pcap",
+    buffer: Buffer.concat([pcap, record, frame]),
+  });
+  await page.getByLabel("Protocolo", { exact: true }).selectOption("TCP");
+  await page.getByLabel("Filtro de IP literal").fill("192.0.2.1");
+  await page.getByLabel("Filtro de porta").fill("80");
+  await page.getByRole("button", { name: "Analisar arquivo" }).click();
+  const packets = page.getByRole("table", {
+    name: "Cabeçalhos dos pacotes analisados",
+  });
+  await expect(packets).toContainText("192.0.2.1 : 12345");
+  await expect(packets).toContainText("SYN");
+  await page.getByText("Inspecionar cabeçalhos", { exact: true }).click();
+  await expect(packets).toContainText('"sequence": 1');
+});
+
+test("requires consent and refuses unauthorized probes through actual backend policy", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "diagnostics");
+  await page.getByLabel("IP de destino autorizado").fill("192.0.2.1");
+  await page.getByRole("button", { name: "Executar diagnóstico" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.getByLabel("Confirmo autorização").check();
+  await page.getByRole("button", { name: "Executar diagnóstico" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "fora do escopo autorizado",
+  );
+});
+
+test("saves an interface-only monitor configuration without collecting or inventing results", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "monitoring");
+  await page
+    .getByLabel("Interfaces locais (até 2, separadas por vírgula)")
+    .fill("synthetic0");
+  await page
+    .getByRole("button", { name: "Salvar configuração inicial" })
+    .click();
+  await expect(
+    page.getByText("Configuração persistida.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("table", {
+      name: "Disponibilidade dos destinos e serviços",
+    }),
+  ).toContainText("Nenhuma observação");
+  await navigate(page, "settings");
+  await expect(
+    page.getByText("Retenção: 7 dias", { exact: false }),
+  ).toBeVisible();
+});
+
+test("mobile navigation and keyboard work without page overflow; session is cleared on reload", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await connect(page);
+  await navigate(page, "devices");
+  await expect(page.locator("h1")).toHaveText("Dispositivos");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await accessible(page);
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator('nav a[href="#devices"]')).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("h1")).toHaveText("Sub-redes");
+  await expect(page.locator("main#content")).toBeFocused();
+  await page.reload();
+  await expect(page.getByLabel("Token de acesso da API")).toHaveValue("");
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Token de acesso da API")).toBeFocused();
+});
+
+test(
+  "observed report renders engine metrics, device, policy alerts and TLS evidence",
+  { tag: "@observed" },
+  async ({ page }) => {
+    await connect(page, true);
+    await expect(
+      page.getByRole("table", { name: "Latência por amostra" }),
+    ).toContainText("180 ms");
+    await expect(
+      page.getByRole("table", { name: "Medições das interfaces" }),
+    ).toContainText("1%");
+    await expect(
+      page.getByRole("list", { name: "Alertas ativos recentes" }),
+    ).toContainText("latency");
+    await expect(
+      page.getByRole("list", { name: "Alertas ativos recentes" }),
+    ).toContainText("Latência acima do limite");
+    await expect(
+      page.getByRole("table", {
+        name: "Dispositivos encontrados recentemente",
+      }),
+    ).toContainText("02:00:00:00:00:01");
+    await expect(page.getByText("Última verificação:")).toBeVisible();
+    await expect(page.getByText("Escopo: 192.0.2.0/24")).toBeVisible();
+    await accessible(page);
+    await page.screenshot({
+      path: "/tmp/netatlas-dashboard-observed.png",
+      fullPage: true,
+    });
+    await navigate(page, "devices");
+    await expect(
+      page.getByRole("table", { name: "Dispositivos observados" }),
+    ).toContainText("02:00:00:00:00:01");
+    await navigate(page, "alerts");
+    await expect(
+      page.getByRole("table", { name: "Eventos e novos dispositivos" }),
+    ).toContainText("new_device");
+    await expect(
+      page.getByRole("table", { name: "Alertas ativos de políticas" }),
+    ).toContainText("service");
+    await accessible(page);
+    await navigate(page, "security");
+    await page.getByLabel("IP autorizado para TLS").fill("192.0.2.1");
+    await page.getByLabel("Confirmo autorização").check();
+    await page.getByRole("button", { name: "Verificar TLS" }).click();
+    await expect(
+      page.getByRole("table", { name: "Validação do certificado TLS" }),
+    ).toContainText("TLSv1.3");
+    await accessible(page);
+    await navigate(page, "monitoring");
+    await page.getByLabel("Confirmo autorização").check();
+    await page
+      .getByRole("button", { name: "Executar ciclo de monitoramento" })
+      .click();
+    await expect(
+      page.getByText("Ciclo concluído. 2 amostras retidas."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("2 registros na coleção", { exact: false }),
+    ).toBeVisible();
+  },
+);
+
+test("protocol and traceroute forms dispatch to the backend and keep authorization enforced", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "diagnostics");
+  for (const kind of ["trace", "dns", "tcp", "http", "https"]) {
+    await page.getByLabel("Tipo de diagnóstico").selectOption(kind);
+    await page
+      .getByLabel(
+        kind === "dns"
+          ? "IP do servidor DNS autorizado"
+          : "IP de destino autorizado",
+      )
+      .fill("192.0.2.1");
+    if (kind === "dns")
+      await page.getByLabel("Domínio da consulta DNS").fill("example.test");
+    await page.getByLabel("Confirmo autorização").check();
+    await page.getByRole("button", { name: "Executar diagnóstico" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "fora do escopo autorizado",
+    );
+  }
+});
+
+test("handles rate-limit errors with retry and expires a rejected session", async ({
+  page,
+}) => {
+  let first = true;
+  await page.route("**/api/v1/overview", async (route) => {
+    if (first) {
+      first = false;
+      await route.fulfill({
+        status: 429,
+        contentType: "application/json",
+        body: '{"error":"rate limit"}',
+      });
+    } else await route.fallback();
+  });
+  await connect(page);
+  await expect(page.getByRole("alert")).toContainText("Limite de requisições");
+  await page.getByRole("button", { name: "Atualizar visão geral" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.route("**/api/v1/settings/server", (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: '{"error":"invalid"}',
+    }),
+  );
+  await page.locator('nav a[href="#settings"]').click();
+  await expect(
+    page.getByRole("heading", { name: "Conecte ao workspace" }),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Sessão expirada");
+});
+
+test("untrusted inventory text is escaped rather than executed", async ({
+  page,
+}) => {
+  await connect(page);
+  const malicious = '<img src=x onerror="window.injected=true">';
+  await page.route("**/api/v1/devices?*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        total: 1,
+        limit: 20,
+        offset: 0,
+        items: [
+          {
+            id: 1,
+            created_at: "2026-01-01T00:00:00Z",
+            schema_version: 1,
+            data: {
+              mac: "02:00:00:00:00:01",
+              ips: ["192.0.2.1"],
+              manufacturer: malicious,
+            },
+          },
+        ],
+      }),
+    }),
+  );
+  await navigate(page, "devices");
+  await expect(
+    page.getByRole("cell", { name: malicious, exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.injected)).toBeUndefined();
+  await expect(page.locator("main img")).toHaveCount(0);
+});
+
+test("paginates persisted diagnostic history through actual API offsets", async ({
+  page,
+}) => {
+  await connect(page);
+  for (let i = 0; i < 21; i++) {
+    const result = await bridge({
+      method: "POST",
+      path: "/api/v1/addressing/subnet",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ network: "192.0.2.0/24" }),
+    });
+    expect(result.status).toBe(200);
+  }
+  await navigate(page, "diagnostics");
+  await expect(
+    page.getByText("21 registros na coleção", { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Próxima", exact: true }).click();
+  await expect(page.getByText("página 2", { exact: false })).toBeVisible();
+  await expect(
+    page
+      .getByRole("table", { name: "Histórico de diagnósticos" })
+      .locator("tbody tr"),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Anterior", exact: true }).click();
+  await expect(
+    page
+      .getByRole("table", { name: "Histórico de diagnósticos" })
+      .locator("tbody tr"),
+  ).toHaveCount(20);
+});

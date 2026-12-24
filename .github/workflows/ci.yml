@@ -40,3 +40,37 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  frontend:
+    name: React dashboard and offline ASGI integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/netatlas/web/package-lock.json
+      - name: Prepare Python API dependencies
+        run: python -m pip install -e '.[dev,api]'
+      - name: Prepare frontend dependencies
+        working-directory: src/netatlas/web
+        run: npm ci --no-audit --no-fund
+      - name: Prepare Chromium
+        working-directory: src/netatlas/web
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Lint, format, test and build frontend
+        working-directory: src/netatlas/web
+        run: |
+          npm run lint
+          npm run format:check
+          npm run build
+          npm test
+      - name: Browser flows and accessibility against ASGI over stdio
+        working-directory: src/netatlas/web
+        env:
+          NETATLAS_TEST_PYTHON: python
+        run: npm run test:e2e

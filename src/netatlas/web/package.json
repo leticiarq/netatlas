@@ -1,0 +1,33 @@
+{
+  "name": "netatlas-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "lint": "eslint --config eslint.config.js src *.js",
+    "test": "node --test ../../../tests/frontend/*.test.mjs",
+    "test:e2e": "playwright test --config ../../../tests/frontend/playwright.config.mjs",
+    "format:check": "prettier --check src *.js *.json index.html ../../../tests/frontend/*.mjs"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@playwright/test": "^1.66.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "axe-core": "^4.11.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.0.0",
+    "vite": "^8.4.5"
+  }
+}

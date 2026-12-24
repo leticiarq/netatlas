@@ -380,3 +380,117 @@ validados tráfego real, implantação pública ou TLS do proxy. A autorrevisão
 conferiu a ordem dos middlewares, ausência de acesso privado no preflight,
 autorização antes de subprocessos, erros sanitizados e rollback/retomada do
 SQLite; os limites operacionais continuam documentados no guia da API.
+
+## Execução nesta M08 — Frontend & Dashboard
+
+Lidos AGENTS.md, arquitetura, contratos REST, módulos e testes M01–M07 e os
+registros de autorrevisão anteriores. Consultas de leitura aos comentários inline
+do PR #10 e às revisões/comentários do PR #12 retornaram listas vazias. O escopo
+M08 foi autorizado explicitamente como etapa 09; o workspace anterior foi
+preservado, sem publicação de outro PR nesta implementação.
+
+O produto React fica em `src/netatlas/web`, com testes em `tests/frontend`.
+Dependências runtime diretas do bundle: React e React DOM 19.3.1. Preparadas as
+ferramentas Vite 8.4.5, ESLint 10.17.0, Prettier 3.10.3, Playwright 1.66.1 e
+axe-core 4.14.1; o lockfile registra versões, origens e integridade. O Node 20
+original não atende todas as dependências das ferramentas atuais. Os checks
+finais usaram Node 22.24.0 preparado em `/tmp`, sem substituir o Node do sistema.
+A documentação requer Node 22.18+. O runtime Python não depende de Node.
+
+A preparação de dependências e a leitura das revisões não foram checks do
+produto. Durante testes, cada requisição e cada asset do Chromium foi
+interceptado e encaminhado por stdio ao TestClient ASGI, com SQLite temporário,
+CSP real, sockets INET e resolução do backend bloqueados. Chromium usou um
+executável já instalado e resolução desabilitada; recursos externos foram
+abortados. Não foi iniciado servidor HTTP ou executada sonda/captura real.
+Fixtures preenchidas existem apenas nos testes, substituindo as medições;
+alertas, relatórios e persistência são produzidos pelo motor real.
+
+| Check final | Resultado observado |
+| --- | --- |
+| `pytest -q` | 330 passaram em Python 3.12.3; 14 regressões/adaptadores M08 além dos 316 anteriores. |
+| `ruff check .` | Passou. |
+| `ruff format --check .` | Passou, 59 arquivos. |
+| `git diff --check` | Passou. |
+| `python -m pip check` | Nenhuma dependência quebrada. |
+| Frontend `npm run lint` | Passou, ESLint e regras de hooks. |
+| Frontend `npm run format:check` | Passou, fontes/configurações e testes mjs. |
+| Frontend `npm test` | 9 testes passaram: cliente, precisão IPv6, falhas/timeouts, origem/credenciais e invariantes de segurança. |
+| Frontend `npm run build` | Passou; JS 261,73 kB (81,70 kB gzip), CSS 12,19 kB (3,60 kB gzip), sem sourcemaps. |
+| Frontend `npm run test:e2e` | 11 fluxos passaram em Chromium, sobre a API/SQLite reais em processo. |
+| Axe WCAG A/AA/2.1 AA | Nenhuma violação nos estados exercitados das oito telas, relatório preenchido e largura móvel de 390 px. |
+| `npm ls --omit=optional` | Árvore consistente com o lockfile. |
+| Ruff `--select S` em `src/netatlas` e `labs` | Os mesmos dez achados da M07, revisados: sete SQL com allowlists, dois helpers de subprocesso e um nome de variável sem senha. |
+| Busca estática de padrões de segredos | Sem correspondências para padrões de chave privada, AWS, GitHub ou OpenAI. |
+
+Os fluxos do navegador incluem autenticação e saída, navegação pelas oito telas,
+estados vazios, IPv4 e IPv6 com inteiro de 128 bits preservado, CIDR/VLSM,
+histórico paginado, upload de PCAP vazio e SYN sintético, filtros por protocolo,
+IP e porta, inspeção de cabeçalhos, recusa de destinos fora do escopo, configuração
+inicial, ciclo do monitor e atualização das métricas, eventos de novos
+dispositivos, política de serviço fechado, alertas de latência/expiração, TLS,
+resposta 429 com atualização manual, expiração 401 e texto malicioso escapado.
+Teclado móvel (Enter/Tab), foco no conteúdo, ausência de overflow da página e
+limpeza da sessão ao recarregar também foram verificados.
+
+A autorrevisão corrigiu rótulos de selects que incorporavam o texto das opções,
+foco do menu móvel, avisos duplicados de erro, resultado anterior exibido ao
+trocar uma operação, timestamp zero e atualização do histórico após um ciclo.
+Demandas VLSM em texto decimal evitam arredondamento de inteiros grandes no
+navegador. A CSP foi limitada ao bundle web para preservar o Swagger M07.
+
+O teste de um PCAP com fluxo TCP revelou uma falha anterior do adaptador:
+endpoints em tuplas eram aceitos pelo JSON da CLI/SQLite, mas rejeitados pelo
+schema `JsonValue`, produzindo 422 depois de persistir uma análise válida.
+`Backend.execute` agora normaliza pelo mesmo formato JSON e valida o envelope
+antes do commit. O teste de regressão confirma resposta e histórico idênticos,
+sem alterar o parser ou recalcular estatísticas no frontend.
+
+Conferidos token apenas em memória, ausência de armazenamento/cookies/URLs de
+credenciais, requests da mesma origem sem redirect, escape React de inventário
+e evidências, CSP, campos de configuração sem segredos, limites de upload,
+consentimento antes de sondas, ausência de polling ou retry de POST e captura
+privilegiada indisponível. As tabelas preservam valores desconhecidos, lacunas,
+denominadores e hipóteses do motor, sem usar zero ou dados fictícios como
+fallback. Os controles de rede e retenção SQLite permanecem somente leitura.
+
+Permanece o aviso de depreciação Starlette TestClient/httpx. O runner de navegador
+também informou conflito entre NO_COLOR e FORCE_COLOR, sem falha de teste.
+`npm audit` e `pip-audit` não foram executados porque consultam rede, proibida
+nos checks locais; integridade do lockfile não verifica advisories. Bandit e
+Gitleaks não foram usados localmente. A execução do novo job frontend no CI
+remoto ainda não foi observada. Interoperabilidade de equipamentos, tráfego
+real, proxy TLS, leitores de tela reais e outros navegadores não foram validados.
+A checagem axe não é certificação integral de acessibilidade. Instalação, uso e
+limitações estão em [frontend-dashboard.md](frontend-dashboard.md).
+
+## Execução — Redesign do frontend
+
+Lidos AGENTS.md, README, roadmap, guias M07/M08, o código React e os testes do
+navegador. O redesign altera apresentação, navegação e testes; contratos da API,
+regras de negócio e o backend Python não mudaram. A única mudança fora de
+`src/netatlas/web` é a ponte de testes `tests/frontend/api_bridge.py`, que passou
+a transportar corpos em base64: antes, fontes e imagens chegavam corrompidas ao
+Chromium nos testes.
+
+Preparação (não é check): `npm install --save-dev @fontsource-variable/dm-sans`
+com Node 22.24.0, única dependência nova, de build. As dependências de produção
+continuam React e React DOM. Os assets da marca foram gerados a partir do arquivo
+oficial da logo no Chromium do Playwright, sem bibliotecas novas.
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 330 passaram. |
+| `ruff check .` / `ruff format --check .` | Passaram; 59 arquivos formatados. |
+| `git diff --check` | Passou. |
+| Frontend `npm run lint` / `format:check` | Passaram. |
+| Frontend `npm run build` | Passou; JS 278,75 kB (86,92 kB gzip), CSS 17,24 kB (4,70 kB gzip), fontes DM Sans 55 kB, sem URLs externas no HTML. |
+| Frontend `npm test` | 10 passaram (inclui formatação de taxa e tempo relativo). |
+| Frontend `npm run test:e2e` | 11 fluxos passaram; axe sem violações nas 14 telas, favicon/ícones servidos e decodificados, título por tela. |
+
+Screenshots reais em 1920×1080, 1366×768, 1024×768, 768×1024 e 390×844, com a
+ponte ASGI e fixtures sintéticas (sem servidor HTTP nem sondas), estão em
+[screenshots/frontend-redesign](screenshots/frontend-redesign/). Nenhuma tela
+apresentou rolagem horizontal da página; tabelas largas rolam dentro do próprio
+contêiner. Não foram validados outros navegadores, leitor de tela real nem a
+barra de abas de um navegador com interface (o Chromium de teste é headless).
