@@ -51,8 +51,16 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Token obrigatório, bind local, escopo por IP/porta, limites, concorrência e timeouts.
 - Contratos, implantação e limitações em `docs/backend-api.md`.
 
-## M08+ — Expansão guiada por uso
+## M08 — Frontend & Dashboard (implementada; etapa 09)
 
-- Avaliar SNMP, topologia, dashboard, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
+- Interface React clara e responsiva, com a identidade visual oficial, para as áreas operacionais.
+- Consumo da API existente, com adaptadores para cálculos M03 e consulta segura de limites.
+- Sessão em memória, operações explícitas, estados vazios, limites e acessibilidade.
+- Build estático servido pela API; testes de navegador via ASGI sem rede.
+- Uso, contratos e limitações em `docs/frontend-dashboard.md`.
+
+## M09+ — Expansão guiada por uso
+
+- Avaliar SNMP, topologia, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.
 
 As milestones futuras são propostas, não funcionalidades já disponíveis nem compromissos de prazo.

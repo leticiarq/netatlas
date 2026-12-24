@@ -81,10 +81,14 @@ desconhecidos, coerção de strings para números e booleanos no lugar de númer
 | `POST /devices/refresh` | Sem corpo; atualiza observações a partir de vizinhos REACHABLE M02, sem scan. |
 | `POST /diagnostics/connectivity` | `{ "host": "192.0.2.1", "timeout": 2 }`; um ICMP Echo, intervalo 0,2 s. |
 | `POST /diagnostics/protocols` | `{ "host": "192.0.2.1", "port": 443, "protocol": "tls", "timeout": 2 }`. Protocolos: tcp, tls, udp_dns, dns, http, https. DNS admite `domain`, padrão example.test. |
+| `POST /addressing/address` | `{ "address": "2001:db8::1" }`; classificação M03, sem sondas. |
+| `POST /addressing/cidr` | `{ "networks": ["192.0.2.0/24"], "new_prefix": 25 }`; agregação, sobreposição, subdivisão; `supernet_prefix` alternativo. |
+| `POST /addressing/vlsm` | `{ "network": "192.0.2.0/24", "requirements": ["100", "50"], "point_to_point": false }`; demandas inteiras ou texto decimal positivo exato de até 39 dígitos. |
 | `POST /addressing/subnet` | `{ "network": "192.0.2.130/25" }`; calculadora M03 IPv4/IPv6. |
 | `POST /routing/trace` | `{ "host": "192.0.2.1", "max_hops": 8, "timeout": 1 }`; traceroute UDP M03, uma sonda por salto. |
 | `POST /packets/analyze` | `{ "pcap_base64": "BASE64_DO_PCAP", "count": 100 }`; PCAP Ethernet clássico fornecido pelo operador, sem captura. |
 | `PUT /settings/monitor` | `{ "config": { "targets": [{ "host": "192.0.2.1" }] } }`; valida/persiste configuração M06. |
+| `GET /settings/server` | Escopo e limites efetivos, somente leitura; sem token nem caminhos privados. |
 | `GET /settings/monitor` | Configuração do monitor, ou data null se ausente. |
 | `POST /monitoring/run` | Sem corpo; executa um ciclo M06 usando configuração salva. |
 | `GET /monitoring` | Último relatório confirmado, ou null; não coleta. |
@@ -220,3 +224,22 @@ INET e resolução real continuam proibidos. Nenhuma sonda/captura real é feita
 Testes não substituem validação manual de implantação, TLS do proxy ou
 interoperabilidade com equipamentos. Resultados reais e autorrevisão constam
 em [development.md](development.md).
+
+
+## Integração M08
+
+O build React é servido em `/ui/` quando `src/netatlas/web/dist/index.html`
+existe ao iniciar a factory. Apenas GET/HEAD dos assets dispensam Bearer;
+política de clientes locais, limites de admissão e frequência continuam ativos.
+A CSP estrita aplica-se ao dashboard e seus assets, sem alterar o bootstrap
+Swagger da M07. Veja [frontend-dashboard.md](frontend-dashboard.md).
+
+`POST /packets/analyze` também admite `protocol` (Ethernet, ARP, IPv4, IPv6,
+ICMP, TCP, UDP ou DNS), `host` (IP literal) e `port` (0–65535), opcionais.
+Reutiliza filtros do parser M05 sobre o prefixo examinado, sem executar sondas.
+Os adaptadores de endereçamento preservam as regras e limites M03 (até 256 redes
+ou demandas, sem enumerar redes enormes) e registram resultados no histórico.
+O cliente mantém inteiros IPv6 grandes como texto para evitar arredondamento.
+`GET /settings/server` informa redes/portas autorizadas, acesso remoto, cota,
+tamanho máximo de corpo, retenção por linhas e limites do monitor. Não há PUT
+para essas configurações: o ambiente do servidor continua sendo a autoridade.

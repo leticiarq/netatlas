@@ -14,7 +14,7 @@ Público inicial: pequenas empresas, administradores de infraestrutura, profissi
 
 ## Requisitos funcionais planejados
 
-Estes são objetivos do produto; M00 a M07 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
+Estes são objetivos do produto; M00 a M08 estão implementadas dentro dos limites documentados; etapas posteriores seguem pendentes.
 
 1. Calcular e validar endereçamento IPv4/IPv6, CIDR e VLSM.
 2. Diagnosticar conectividade e inventariar interfaces/dispositivos em escopo autorizado.
@@ -52,7 +52,7 @@ Estes são objetivos do produto; M00 a M07 estão implementadas dentro dos limit
 | `netatlas.dns_protocol` | Consultas DNS com dnspython, limites de registros e resolução fixada para conexões. |
 | `netatlas.protocols` | TCP, UDP DNS/echo, HTTP, TLS validado e diagnóstico web em etapas. |
 
-A M07 acrescenta API e SQLite conforme a seção abaixo; não há frontend ou daemon. M01 a M04 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. A CLI usa `argparse`; M04 usa sockets, ssl e http.client da biblioteca padrão e dnspython para DNS.
+A M07 acrescenta API e SQLite e a M08 acrescenta o dashboard React; não há daemon. M01 a M04 enviam tráfego somente em comandos ativos explícitos. O inventário M02 é um arquivo JSON local, necessário para identificar dispositivos novos e associações alteradas. A CLI usa `argparse`; M04 usa sockets, ssl e http.client da biblioteca padrão e dnspython para DNS.
 
 ## Decisões e alternativas
 
@@ -127,3 +127,26 @@ escopo autorizado no servidor e mantém limites mais estreitos que a CLI.
 Schemas de transporte envelopam o JSON do motor com `schema_version=1`;
 normalização e regras de negócio permanecem no motor. Veja
 [backend-api.md](backend-api.md) para os contratos e tradeoffs operacionais.
+
+
+## M08 — Frontend & Dashboard
+
+O produto web fica em `src/netatlas/web`, com React/React DOM como dependências
+runtime do bundle, Vite para build e ferramentas de desenvolvimento separadas.
+Testes do cliente e navegador ficam em `tests/frontend`; não há novo serviço,
+framework de estado, roteador externo ou biblioteca de gráficos. Componentes
+React, hooks pequenos, navegação por fragmentos, CSS e SVG cobrem o escopo.
+Node 22.18+ constrói os assets, servidos por FastAPI em `/ui/`; runtime Python
+não invoca npm. O package-data permite distribuir os assets no wheel.
+
+O cliente usa a mesma origem, token em memória e ações explícitas. A API mantém
+a autoridade sobre autenticação, alvos e concorrência. Novos adaptadores expõem
+`addressing.classify/cidr/vlsm`, filtros existentes de `packets.analyze` e uma
+consulta de limites sem segredos. Regras e estatísticas continuam no motor.
+Inteiros grandes são preservados em texto no transporte web. A tela Settings
+não amplia o escopo autorizado, e captura privilegiada continua fora da API.
+
+Playwright entrega requisições e assets à API real por stdio/TestClient, com
+SQLite temporário e sondas substituídas, sem sockets INET. Há verificação axe,
+fluxos de teclado e build de produção com CSP. Contratos, privacidade e limites
+em [frontend-dashboard.md](frontend-dashboard.md).

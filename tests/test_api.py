@@ -765,3 +765,175 @@ def test_forwarded_headers_cannot_bypass_remote_policy(api_environment):
             "/api/v1/devices", headers={"X-Forwarded-For": "127.0.0.1"}
         )
         assert response.status_code == 403
+
+
+def test_dashboard_server_policy_is_read_only_and_never_exposes_secrets(client):
+    response = client.get("/api/v1/settings/server")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["allowed_networks"] == ["192.0.2.0/24", "2001:db8::/32"]
+    assert data["capture_available"] is False
+    assert data["monitor_limits"]["targets"] == 4
+    assert "token" not in data and "state_dir" not in data
+    assert AUTH["Authorization"][7:] not in response.text
+    assert (
+        client.put(
+            "/api/v1/settings/server", json={"allowed_networks": ["0.0.0.0/0"]}
+        ).status_code
+        == 405
+    )
+    assert (
+        client.get("/api/v1/settings/server", headers={"Authorization": ""}).status_code
+        == 401
+    )
+
+
+@pytest.mark.parametrize(
+    "operation,body,expected",
+    [
+        ("address", {"address": "2001:db8::1"}, ("version", 6)),
+        (
+            "cidr",
+            {"networks": ["192.0.2.0/25", "192.0.2.128/25"]},
+            ("collapsed", ["192.0.2.0/24"]),
+        ),
+        (
+            "cidr",
+            {"networks": ["192.0.2.0/24"], "new_prefix": 25},
+            ("subnets", ["192.0.2.0/25", "192.0.2.128/25"]),
+        ),
+        (
+            "vlsm",
+            {"network": "192.0.2.0/24", "requirements": [100, 50]},
+            ("pool", "192.0.2.0/24"),
+        ),
+    ],
+)
+def test_dashboard_ip_adapters_reuse_engine_and_persist(
+    client, operation, body, expected
+):
+    response = client.post("/api/v1/addressing/" + operation, json=body)
+    assert response.status_code == 200
+    key, value = expected
+    assert response.json()["data"][key] == value
+    page = client.get("/api/v1/diagnostics/history").json()
+    assert page["items"][0]["data"]["kind"] == operation
+
+
+@pytest.mark.parametrize(
+    "operation,body",
+    [
+        ("cidr", {"networks": []}),
+        ("cidr", {"networks": ["192.0.2.0/24"], "new_prefix": True}),
+        ("vlsm", {"network": "::/0", "requirements": [True]}),
+        ("vlsm", {"network": "::/0", "requirements": []}),
+        ("address", {"address": "127.0.0.1", "command": "id"}),
+    ],
+)
+def test_dashboard_calculation_schema_rejects_invalid_input(client, operation, body):
+    assert client.post("/api/v1/addressing/" + operation, json=body).status_code == 422
+    assert client.get("/api/v1/diagnostics/history").json()["total"] == 0
+
+
+def test_packet_filters_are_forwarded_to_existing_engine(client, monkeypatch):
+    calls = []
+
+    def analyze(path, **kwargs):
+        calls.append(kwargs)
+        return {"examined": 0, "packets": [], "statistics": {}}
+
+    monkeypatch.setattr(api.packets, "analyze", analyze)
+    response = client.post(
+        "/api/v1/packets/analyze",
+        json={
+            "pcap_base64": base64.b64encode(b"synthetic").decode(),
+            "count": 3,
+            "protocol": "TCP",
+            "host": HOST,
+            "port": 443,
+        },
+    )
+    assert response.status_code == 200
+    assert calls == [{"count": 3, "protocol": "TCP", "host": HOST, "port": 443}]
+
+
+def test_dashboard_static_files_public_but_api_stays_private(
+    api_environment, tmp_path, monkeypatch
+):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text('<html lang="pt-BR">Dashboard</html>')
+    assets = dist / "assets"
+    assets.mkdir()
+    (assets / "app.js").write_text('console.log("static");')
+    monkeypatch.setattr(api, "WEB_DIST", dist)
+    with TestClient(api.create_app(api_environment)) as client:
+        response = client.get("/ui/")
+        assert response.status_code == 200
+        assert "Dashboard" in response.text
+        assert "script-src 'self'" in response.headers["content-security-policy"]
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert client.get("/ui/assets/app.js").status_code == 200
+        assert client.get("/ui/%2e%2e/api.py").status_code in {401, 404}
+        assert client.post("/ui/").status_code == 401
+        assert client.get("/api/v1/settings/server").status_code == 401
+        assert client.get("/api/v1/devices").status_code == 401
+        docs = client.get("/docs")
+        assert docs.status_code == 200
+        assert "content-security-policy" not in docs.headers
+
+
+def test_vlsm_decimal_text_preserves_ipv6_demands_exactly(client):
+    requested = "18446744073709551617"
+    response = client.post(
+        "/api/v1/addressing/vlsm",
+        json={
+            "network": "2001:db8::/32",
+            "requirements": [requested],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["data"]["allocations"][0]["requested_hosts"] == int(
+        requested
+    )
+    for invalid in ["-1", "1.5", "1e3", "0", "x", "1" * 40]:
+        assert (
+            client.post(
+                "/api/v1/addressing/vlsm",
+                json={
+                    "network": "2001:db8::/32",
+                    "requirements": [invalid],
+                },
+            ).status_code
+            == 422
+        )
+
+
+def test_packet_flow_tuples_normalized_before_response_and_commit(client):
+    frame = bytes.fromhex(
+        "0200000000020200000000010800450000280000000040060000"
+        "c0000201c00002023039005000000001000000005002100000000000"
+    )
+    pcap = struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+    pcap += struct.pack("<IIII", 1, 0, len(frame), len(frame)) + frame
+    response = client.post(
+        "/api/v1/packets/analyze",
+        json={
+            "pcap_base64": base64.b64encode(pcap).decode(),
+            "protocol": "TCP",
+            "host": HOST,
+            "port": 80,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["data"]
+    assert result["statistics"]["protocols"]["TCP"]["packets"] == 1
+    assert result["statistics"]["flows"][0]["endpoints"] == [
+        ["192.0.2.1", 12345],
+        ["192.0.2.2", 80],
+    ]
+    history = client.get("/api/v1/diagnostics/history").json()
+    assert history["total"] == 1
+    assert history["items"][0]["data"]["result"] == result

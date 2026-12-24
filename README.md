@@ -2,9 +2,9 @@
 
 NetAtlas é uma plataforma open source para ajudar pequenas empresas, administradores de infraestrutura e profissionais de TI a compreender, diagnosticar e acompanhar redes sob sua responsabilidade. O projeto combina uma ferramenta prática com material que ensina os fundamentos de redes usados por ela.
 
-O repositório implementa M00–M07: diagnósticos, descoberta, endereçamento e rotas,
+O repositório implementa M00–M08: diagnósticos, descoberta, endereçamento e rotas,
 protocolos, análise de pacotes, monitoramento, auditoria básica e backend REST
-com persistência SQLite. O escopo e os limites estão no [roadmap](ROADMAP.md).
+com persistência SQLite e dashboard React. O escopo e os limites estão no [roadmap](ROADMAP.md).
 
 ## Requisitos
 
@@ -78,3 +78,12 @@ antes de executar `netatlas-api` como usuário comum. O servidor usa
 `127.0.0.1:8000`, token obrigatório e nenhuma rede autorizada por padrão.
 OpenAPI em `/openapi.json` e Swagger em `/docs`.
 Contratos, persistência, autorização e limites: [guia da API](docs/backend-api.md).
+
+
+## Dashboard React — M08
+
+Com Node 22.18+ e npm, execute `npm --prefix src/netatlas/web ci --no-audit --no-fund`
+e `npm --prefix src/netatlas/web run build`. Inicie `netatlas-api` como usuário
+comum e abra `http://127.0.0.1:8000/ui/`. Informe o token da API; ele fica apenas
+na memória da aba. Instalação, telas, identidade visual, testes e limitações no
+[guia do dashboard](docs/frontend-dashboard.md).
