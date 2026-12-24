@@ -460,7 +460,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             if body.protocol == "dns":
                 return dns_check(
-                    validate_host(body.domain), server=host, port=body.port, **options
+                    validate_host(body.domain),
+                    server=host,
+                    port=body.port,
+                    record_types=body.record_types,
+                    **options,
                 )
             literal = f"[{host}]" if ":" in host else host
             return protocols.http_check(

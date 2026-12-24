@@ -259,6 +259,50 @@ button.block {
   background: var(--surface);
   font-weight: 650;
 }
+.nav-group {
+  display: grid;
+  gap: 1px;
+  margin-top: 10px;
+}
+.nav-group-items {
+  display: grid;
+  gap: 1px;
+}
+.nav-group-items[hidden] {
+  display: none;
+}
+button.nav-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-sidebar-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+button.nav-group-toggle:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.5);
+  border-color: transparent;
+}
+button.nav-group-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+}
+button.nav-group-toggle[aria-expanded="false"]::after {
+  transform: rotate(-45deg);
+}
 .nav-separator {
   height: 1px;
   margin: 10px 16px;
@@ -548,6 +592,9 @@ button.block {
 
 /* Tables */
 .table-scroll {
+  /* Containing block for visually hidden (absolute) text in cells, so it is
+     clipped here instead of widening the page. */
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   border-radius: 6px;
@@ -1006,30 +1053,6 @@ input::file-selector-button {
 }
 .limitations li + li {
   margin-top: 8px;
-}
-
-/* Help */
-.help-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 20px;
-}
-.help-grid .card {
-  margin: 0;
-  padding: 22px 22px 24px;
-}
-.help-grid h2 {
-  margin-bottom: 14px;
-  font-size: 16px;
-}
-.help-grid ol {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--text-muted);
-  font-size: 13.5px;
-}
-.help-grid li + li {
-  margin-top: 5px;
 }
 
 /* Login */

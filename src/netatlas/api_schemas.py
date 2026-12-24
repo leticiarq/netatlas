@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
 
 
 class Input(BaseModel):
@@ -20,6 +27,20 @@ class ProtocolRequest(Destination):
     protocol: Literal["tcp", "udp_dns", "tls", "http", "https", "dns"]
     port: int = Field(ge=1, le=65535)
     domain: str = Field(default="example.test", min_length=1, max_length=253)
+    # DNS only: a subset of the engine's record types; omitted means all five.
+    record_types: list[Literal["A", "AAAA", "CNAME", "MX", "TXT"]] | None = Field(
+        default=None, min_length=1, max_length=5
+    )
+
+    @model_validator(mode="after")
+    def _record_types_for_dns(self) -> ProtocolRequest:
+        if self.record_types is None:
+            return self
+        if self.protocol != "dns":
+            raise ValueError("record_types só se aplica ao protocolo dns")
+        if len(set(self.record_types)) != len(self.record_types):
+            raise ValueError("record_types não pode repetir tipos")
+        return self
 
 
 class TraceRequest(Destination):

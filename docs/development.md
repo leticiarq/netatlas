@@ -494,3 +494,49 @@ ponte ASGI e fixtures sintéticas (sem servidor HTTP nem sondas), estão em
 apresentou rolagem horizontal da página; tabelas largas rolam dentro do próprio
 contêiner. Não foram validados outros navegadores, leitor de tela real nem a
 barra de abas de um navegador com interface (o Chromium de teste é headless).
+
+## Execução — Área educacional interativa
+
+Lidos AGENTS.md, ROADMAP, a especificação da área educacional, o frontend
+existente e os testes. A área é exclusivamente de frontend: não há endpoint
+novo nem dependência nova. A mudança de backend nesta branch é anterior e
+separada: a seleção de tipos de registro DNS no diagnóstico de protocolos, com
+teste em `tests/test_api.py`. Detalhes de conteúdo, formato, segurança e
+verificação de referências estão em [educational-area.md](educational-area.md).
+
+Baseline, medida antes da implementação:
+
+- `pytest`: 330 passaram.
+- `ruff`: passou.
+- Frontend `npm test`: 10 passaram.
+- E2E: 11 fluxos, registrados no redesign.
+
+Checks finais, com Node 22.24.0:
+
+| Check | Resultado observado |
+| --- | --- |
+| `pytest -q` | 331 passaram (inclui o teste de tipos de registro DNS). |
+| `ruff check .` / `ruff format --check .` | Passaram. |
+| Frontend `npm run lint` / `format:check` | Passaram; o Prettier também formata os arquivos Markdown de conteúdo. |
+| Frontend `npm run build` | Passou. O pacote principal não mudou de forma relevante. A área de conhecimento é carregada sob demanda num pacote de cerca de 790 kB (247 kB com gzip), e o Vite emite o aviso de pacote acima de 500 kB. |
+| Frontend `npm test` | 45 passaram. Novos: validação de conteúdo, simulações, interpretação, front matter quebrado em linhas, e busca recursiva no teste de segurança. |
+| Frontend `npm run test:e2e` | 13 fluxos passaram. Novos: área de conhecimento (pesquisa, artigo, protocolo, laboratório, ajuda, links das ferramentas, 404, largura móvel) e varredura de todos os laboratórios, protocolos, guias e artigos sem erros de execução, com axe em laboratórios e protocolos. |
+
+Uma varredura de largura das 178 rotas em 1440, 768 e 390 px encontrou rolagem
+horizontal causada por três defeitos de layout, todos corrigidos:
+
+- a grade de fatos dos protocolos;
+- os botões da lista de etapas, sem quebra de linha;
+- o texto oculto absoluto nas tabelas roláveis, que não era recortado.
+
+O E2E agora verifica a largura de laboratórios e protocolos no celular. A
+verificação foi confirmada assim: sem a correção, o teste falha em `#labs/firewall`.
+
+O teste E2E da área de conhecimento revelou um defeito: a pesquisa de Aprender
+recebia o objeto de estado em vez do texto digitado e nunca retornava
+resultados. O defeito foi corrigido. A verificação das referências exigiu
+acesso à internet e foi feita à parte; os checks não acessam a rede.
+
+Não foram validados leitor de tela real nem outros navegadores além do
+Chromium. A revisão técnica do conteúdo foi feita por quem o escreveu; uma
+revisão independente continua recomendada.

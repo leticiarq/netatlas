@@ -73,6 +73,10 @@ export function useAction() {
     reset: () => {
       if (!pending.current) setState({ busy: false });
     },
+    /* Client-side validation error shown in the same place as API errors. */
+    fail: (message) => {
+      if (!pending.current) setState({ busy: false, error: message });
+    },
   };
 }
 

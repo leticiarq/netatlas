@@ -2,6 +2,26 @@
 
 As mudanças relevantes do NetAtlas são registradas aqui. O projeto ainda não publicou uma versão.
 
+## Unreleased — Área educacional interativa
+
+- Grupos Conhecimento (Aprender, Protocolos, Laboratórios, Glossário,
+  Referências) e Suporte (Central de ajuda) na navegação, com rotas diretas.
+- 78 artigos originais em 11 categorias, com abordagem top-down, diagramas
+  interativos de camadas, encapsulamento, cabeçalhos, sequências e topologias.
+- Biblioteca de 26 protocolos, com portas apresentadas como convenção e
+  "não usa portas" quando o protocolo não usa portas.
+- 17 laboratórios simulados no navegador e 12 experimentos reais que reutilizam
+  os formulários, limites e o consentimento das ferramentas.
+- Interpretação determinística dos resultados de diagnóstico: o silêncio a ICMP
+  não é tratado como "desligado", e uma porta aberta não é tratada como "vulnerável".
+- Links "Aprenda com esta ferramenta" em todas as telas; glossário com 118
+  termos; 113 referências verificadas.
+- Central de ajuda com visão geral, guias das 13 ferramentas e 12 roteiros de
+  solução de problemas.
+- Seleção de tipos de registro DNS no diagnóstico de protocolos.
+- Markdown interpretado por um subconjunto próprio, sem HTML bruto; testes de
+  conteúdo, simulações, interpretação, navegação, acessibilidade e largura móvel.
+
 ## Unreleased — Redesign do frontend
 
 - Interface clara com a identidade visual oficial: paleta sálvia/off-white/rosa

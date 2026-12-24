@@ -59,6 +59,13 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Build estático servido pela API; testes de navegador via ASGI sem rede.
 - Uso, contratos e limitações em `docs/frontend-dashboard.md`.
 
+## Área educacional interativa (implementada)
+
+- Aprender, Protocolos, Laboratórios, Glossário, Referências e Central de ajuda no frontend.
+- Conteúdo original em Markdown validado por testes; simulações apenas no navegador.
+- Experimentos reais sobre os endpoints e a autorização existentes, sem nova API.
+- Detalhes em `docs/educational-area.md`. O assistente de IA não faz parte desta etapa.
+
 ## M09+ — Expansão guiada por uso
 
 - Avaliar SNMP, topologia, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.

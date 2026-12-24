@@ -32,6 +32,7 @@ import {
   useResource,
   useScope,
 } from "./components.jsx";
+import { Interpretation } from "./interpretation.jsx";
 
 const mono = (value) => <span className="mono">{value ?? "—"}</span>;
 
@@ -604,6 +605,7 @@ export function DiagnosticResult({ data }) {
           }))}
         />
       )}
+      <Interpretation data={data} />
       <JsonDetails data={data} />
       <p className="footnote">
         {data.note || uncertainty} HTTP 200 na API indica que houve um resultado
@@ -649,7 +651,14 @@ const diagnosticHints = {
   tls: "Valida o certificado para o IP literal.",
 };
 
-function DiagnosticRunner({ title, subtitle, kinds }) {
+const recordTypes = ["A", "AAAA", "CNAME", "MX", "TXT"];
+
+/**
+ * Diagnostic form and result, shared by the tool pages and by the real
+ * experiments of the educational area: same fields, consent, endpoints,
+ * timeouts and server-side authorization in both places.
+ */
+function DiagnosticPanels({ kinds }) {
   const [kind, setKind] = useState(kinds[0]);
   const [target, setTarget] = useState("");
   const action = useAction();
@@ -657,9 +666,6 @@ function DiagnosticRunner({ title, subtitle, kinds }) {
     event.preventDefault();
     const f = formValues(event);
     const body = { host: f.host.trim(), timeout: Number(f.timeout) };
-    setTarget(
-      kind === "dns" ? `${f.domain.trim()} via ${body.host}` : body.host,
-    );
     let path = "/diagnostics/connectivity";
     if (kind === "trace") {
       path = "/routing/trace";
@@ -668,113 +674,145 @@ function DiagnosticRunner({ title, subtitle, kinds }) {
       path = "/diagnostics/protocols";
       body.protocol = kind;
       body.port = Number(f.port);
-      if (kind === "dns") body.domain = f.domain.trim();
+      if (kind === "dns") {
+        body.domain = f.domain.trim();
+        const types = new FormData(event.currentTarget).getAll("record_types");
+        if (!types.length) {
+          action.fail("Selecione ao menos um tipo de registro DNS.");
+          return;
+        }
+        if (types.length < recordTypes.length) body.record_types = types;
+      }
     }
+    setTarget(
+      kind === "dns" ? `${f.domain.trim()} via ${body.host}` : body.host,
+    );
     await action.run(path, body, "POST", kind === "trace" ? 65000 : 15000);
   }
   return (
+    <div className="split">
+      <Panel title="Executar um diagnóstico">
+        {kinds.length > 1 && (
+          <Field
+            label="Tipo de diagnóstico"
+            value={kind}
+            disabled={action.busy}
+            onChange={(e) => {
+              setKind(e.target.value);
+              action.reset();
+            }}
+          >
+            {kinds.map((value) => (
+              <option key={value} value={value}>
+                {diagnosticKinds[value]}
+              </option>
+            ))}
+          </Field>
+        )}
+        <form key={kind} onSubmit={submit}>
+          <fieldset disabled={action.busy}>
+            <legend>
+              {kinds.length > 1
+                ? "Destino e limites"
+                : `${diagnosticKinds[kind]} · destino e limites`}
+            </legend>
+            <div className="form-grid">
+              <Field
+                label={
+                  kind === "dns"
+                    ? "IP do servidor DNS autorizado"
+                    : "IP de destino autorizado"
+                }
+                name="host"
+                placeholder="IP literal IPv4 ou IPv6"
+                required
+                maxLength="253"
+              />
+              {kind === "dns" && (
+                <Field
+                  label="Domínio da consulta DNS"
+                  name="domain"
+                  placeholder="Domínio a consultar"
+                  maxLength="253"
+                  required
+                />
+              )}
+              {!["ping", "trace"].includes(kind) && (
+                <Field
+                  label="Porta autorizada"
+                  type="number"
+                  name="port"
+                  min="1"
+                  max="65535"
+                  defaultValue={
+                    ["tls", "https"].includes(kind)
+                      ? 443
+                      : kind === "dns"
+                        ? 53
+                        : 80
+                  }
+                  required
+                />
+              )}
+              {kind === "trace" && (
+                <Field
+                  label="Máximo de saltos"
+                  type="number"
+                  name="max_hops"
+                  min="1"
+                  max="16"
+                  defaultValue="8"
+                  required
+                />
+              )}
+              <Field
+                label="Timeout (segundos)"
+                type="number"
+                name="timeout"
+                min="0.5"
+                max={kind === "trace" ? "3" : "5"}
+                step="0.5"
+                defaultValue={kind === "trace" ? 1 : 2}
+                required
+              />
+            </div>
+            {kind === "dns" && (
+              <fieldset className="checks">
+                <legend>Tipos de registro</legend>
+                {recordTypes.map((type) => (
+                  <Field
+                    key={type}
+                    label={type}
+                    type="checkbox"
+                    name="record_types"
+                    value={type}
+                    defaultChecked
+                  />
+                ))}
+              </fieldset>
+            )}
+            <Consent />
+            <button className="primary block" type="submit">
+              Executar diagnóstico
+            </button>
+          </fieldset>
+        </form>
+        <p className="footnote">{diagnosticHints[kind]}</p>
+      </Panel>
+      <ResultPanel
+        action={action}
+        target={target}
+        idle="Preencha os campos e execute o diagnóstico. O resultado aparece aqui e fica salvo no histórico."
+      />
+    </div>
+  );
+}
+
+function DiagnosticRunner({ title, subtitle, kinds }) {
+  return (
     <>
       <PageHeader title={title} subtitle={subtitle} />
-      <div className="split">
-        <Panel title="Executar um diagnóstico">
-          {kinds.length > 1 && (
-            <Field
-              label="Tipo de diagnóstico"
-              value={kind}
-              disabled={action.busy}
-              onChange={(e) => {
-                setKind(e.target.value);
-                action.reset();
-              }}
-            >
-              {kinds.map((value) => (
-                <option key={value} value={value}>
-                  {diagnosticKinds[value]}
-                </option>
-              ))}
-            </Field>
-          )}
-          <form key={kind} onSubmit={submit}>
-            <fieldset disabled={action.busy}>
-              <legend>
-                {kinds.length > 1
-                  ? "Destino e limites"
-                  : `${diagnosticKinds[kind]} · destino e limites`}
-              </legend>
-              <div className="form-grid">
-                <Field
-                  label={
-                    kind === "dns"
-                      ? "IP do servidor DNS autorizado"
-                      : "IP de destino autorizado"
-                  }
-                  name="host"
-                  placeholder="IP literal IPv4 ou IPv6"
-                  required
-                  maxLength="253"
-                />
-                {kind === "dns" && (
-                  <Field
-                    label="Domínio da consulta DNS"
-                    name="domain"
-                    placeholder="Domínio a consultar"
-                    maxLength="253"
-                    required
-                  />
-                )}
-                {!["ping", "trace"].includes(kind) && (
-                  <Field
-                    label="Porta autorizada"
-                    type="number"
-                    name="port"
-                    min="1"
-                    max="65535"
-                    defaultValue={
-                      ["tls", "https"].includes(kind)
-                        ? 443
-                        : kind === "dns"
-                          ? 53
-                          : 80
-                    }
-                    required
-                  />
-                )}
-                {kind === "trace" && (
-                  <Field
-                    label="Máximo de saltos"
-                    type="number"
-                    name="max_hops"
-                    min="1"
-                    max="16"
-                    defaultValue="8"
-                    required
-                  />
-                )}
-                <Field
-                  label="Timeout (segundos)"
-                  type="number"
-                  name="timeout"
-                  min="0.5"
-                  max={kind === "trace" ? "3" : "5"}
-                  step="0.5"
-                  defaultValue={kind === "trace" ? 1 : 2}
-                  required
-                />
-              </div>
-              <Consent />
-              <button className="primary block" type="submit">
-                Executar diagnóstico
-              </button>
-            </fieldset>
-          </form>
-          <p className="footnote">{diagnosticHints[kind]}</p>
-        </Panel>
-        <ResultPanel
-          action={action}
-          target={target}
-          idle="Preencha os campos e execute o diagnóstico. O resultado aparece aqui e fica salvo no histórico."
-        />
-      </div>
+      <DiagnosticPanels kinds={kinds} />
       <Collection
         path="/diagnostics/history"
         title="Histórico de diagnósticos"
@@ -782,6 +820,11 @@ function DiagnosticRunner({ title, subtitle, kinds }) {
       />
     </>
   );
+}
+
+/** One diagnostic kind, without page header or history (real experiments). */
+export function EmbeddedDiagnostic({ kind }) {
+  return <DiagnosticPanels kinds={[kind]} />;
 }
 export function Connectivity() {
   return (

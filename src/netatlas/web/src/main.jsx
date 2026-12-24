@@ -1,7 +1,9 @@
 import {
-  Fragment,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,6 +14,7 @@ import { createApi, formValues } from "./api.js";
 import {
   ApiContext,
   Field,
+  Loading,
   Notice,
   ScopeContext,
   scopeText,
@@ -29,32 +32,61 @@ import {
 } from "./pages.jsx";
 import { Monitoring, Settings } from "./monitoring.jsx";
 import { PacketAnalysis, Security } from "./packets-security.jsx";
-import { Alerts, Help, History } from "./guide.jsx";
+import { Alerts, History } from "./guide.jsx";
+import { parseHash } from "./router.js";
+import { LearnLinks } from "./learn-links.jsx";
 import logo from "./assets/brand/netatlas-logo-horizontal.png";
 import stackedLogo from "./assets/brand/netatlas-logo.webp";
 import "./styles.css";
 
-/* [hash, menu label, page component, separator before]. Labels match h1s. */
-const pages = [
-  ["dashboard", "Painel", Dashboard],
-  ["devices", "Dispositivos", Devices],
-  ["ip-tools", "Sub-redes", IPTools],
-  ["routes", "Rotas", Routes],
-  ["diagnostics", "Conectividade", Connectivity],
-  ["latency", "Latência e perda", Latency],
-  ["services", "Serviços e protocolos", Services],
-  ["packets", "Análise de pacotes", PacketAnalysis],
-  ["monitoring", "Monitoramento", Monitoring],
-  ["security", "Segurança", Security],
-  ["history", "Histórico", History],
-  ["alerts", "Alertas", Alerts],
-  ["settings", "Configurações", Settings, true],
-  ["help", "Ajuda", Help],
+/* The educational area is a separate chunk, loaded on first visit. */
+const knowledge = (name) =>
+  lazy(() =>
+    import("./knowledge/index.jsx").then((m) => ({ default: m[name] })),
+  );
+const Learn = knowledge("Learn");
+const Protocols = knowledge("Protocols");
+const Labs = knowledge("Labs");
+const Glossary = knowledge("Glossary");
+const References = knowledge("References");
+const HelpCenter = knowledge("HelpCenter");
+
+/* [group label, [[hash, menu label, page component], …]]. Labels match h1s,
+   except Aprender, whose h1 is the subject: Redes de Computadores. */
+const groups = [
+  [null, [["dashboard", "Painel", Dashboard]]],
+  [
+    "Ferramentas",
+    [
+      ["devices", "Dispositivos", Devices],
+      ["ip-tools", "Sub-redes", IPTools],
+      ["routes", "Rotas", Routes],
+      ["diagnostics", "Conectividade", Connectivity],
+      ["latency", "Latência e perda", Latency],
+      ["services", "Serviços e protocolos", Services],
+      ["packets", "Análise de pacotes", PacketAnalysis],
+      ["monitoring", "Monitoramento", Monitoring],
+      ["security", "Segurança", Security],
+      ["history", "Histórico", History],
+      ["alerts", "Alertas", Alerts],
+    ],
+  ],
+  [
+    "Conhecimento",
+    [
+      ["learning", "Aprender", Learn],
+      ["protocols", "Protocolos", Protocols],
+      ["labs", "Laboratórios", Labs],
+      ["glossary", "Glossário", Glossary],
+      ["references", "Referências", References],
+    ],
+  ],
+  ["Suporte", [["help", "Central de ajuda", HelpCenter]]],
+  ["", [["settings", "Configurações", Settings]]],
 ];
-function currentPage() {
-  const hash = location.hash.slice(1);
-  return pages.some(([id]) => id === hash) ? hash : "dashboard";
-}
+const pages = groups.flatMap(([, items]) => items);
+const known = new Set(pages.map(([id]) => id));
+const currentRoute = () => parseHash(location.hash, known);
 
 function Login({ onLogin, reason }) {
   const [busy, setBusy] = useState(false);
@@ -127,6 +159,52 @@ function SidebarFooter({ logout }) {
     </div>
   );
 }
+/* A titled group can be collapsed; it reopens when one of its pages is
+   reached from a link, so the current page is never hidden. */
+function NavGroup({ label, items, page, onNavigate }) {
+  const active = items.some(([id]) => id === page);
+  const [open, setOpen] = useState(true);
+  const [seen, setSeen] = useState(page);
+  if (seen !== page) {
+    setSeen(page);
+    if (active && !open) setOpen(true);
+  }
+  const id = label ? `nav-${label.toLowerCase()}` : undefined;
+  const links = items.map(([href, text]) => (
+    <a
+      key={href}
+      href={`#${href}`}
+      aria-current={page === href ? "page" : undefined}
+      onClick={onNavigate}
+    >
+      {text}
+    </a>
+  ));
+  if (label === null) return links;
+  if (!label)
+    return (
+      <>
+        <div className="nav-separator" aria-hidden="true" />
+        {links}
+      </>
+    );
+  return (
+    <div className="nav-group">
+      <button
+        type="button"
+        className="nav-group-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {label}
+      </button>
+      <div id={id} className="nav-group-items" hidden={!open}>
+        {links}
+      </div>
+    </div>
+  );
+}
 function ScopeProvider({ children }) {
   const scope = useResource("/settings/server");
   return (
@@ -135,7 +213,9 @@ function ScopeProvider({ children }) {
 }
 
 function Workspace({ token, logout }) {
-  const [page, setPage] = useState(currentPage);
+  const [route, setRoute] = useState(currentRoute);
+  const { page, params } = route;
+  const path = [page, ...params].join("/");
   const [menu, setMenu] = useState(false);
   const main = useRef(null);
   const menuButton = useRef(null);
@@ -149,20 +229,24 @@ function Workspace({ token, logout }) {
   );
   useEffect(() => {
     function navigate() {
-      setPage(currentPage());
+      setRoute(currentRoute());
       setMenu(false);
     }
     addEventListener("hashchange", navigate);
     return () => removeEventListener("hashchange", navigate);
   }, []);
   const [, label, Page] = pages.find(([id]) => id === page);
-  useEffect(() => {
+  // Layout effect: runs before the page's own effects, so an article can
+  // refine the title ("NetAtlas · TCP") after this default is set.
+  useLayoutEffect(() => {
     document.title = `NetAtlas · ${label}`;
+  }, [label]);
+  useEffect(() => {
     // Start each screen at the top; on mobile the sticky bar would otherwise
     // cover the heading when focus scrolls <main> into view.
     scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
-  }, [label]);
+  }, [path]);
   useEffect(() => {
     if (!menu) return;
     document.querySelector('nav a[aria-current="page"]')?.focus();
@@ -218,24 +302,19 @@ function Workspace({ token, logout }) {
                 className="nav"
                 aria-label="Navegação principal"
               >
-                {pages.map(([id, text, , separated]) => (
-                  <Fragment key={id}>
-                    {separated && (
-                      <div className="nav-separator" aria-hidden="true" />
-                    )}
-                    <a
-                      href={`#${id}`}
-                      aria-current={page === id ? "page" : undefined}
-                      onClick={() => {
-                        setMenu(false);
-                        requestAnimationFrame(() =>
-                          main.current?.focus({ preventScroll: true }),
-                        );
-                      }}
-                    >
-                      {text}
-                    </a>
-                  </Fragment>
+                {groups.map(([group, items]) => (
+                  <NavGroup
+                    key={group ?? "home"}
+                    label={group}
+                    items={items}
+                    page={page}
+                    onNavigate={() => {
+                      setMenu(false);
+                      requestAnimationFrame(() =>
+                        main.current?.focus({ preventScroll: true }),
+                      );
+                    }}
+                  />
                 ))}
               </nav>
               <SidebarFooter logout={logout} />
@@ -243,7 +322,12 @@ function Workspace({ token, logout }) {
           </div>
           <div className="main">
             <main id="content" ref={main} tabIndex="-1">
-              <Page key={page} />
+              <Suspense
+                fallback={<Loading>Carregando conteúdo educacional…</Loading>}
+              >
+                <Page key={page} params={params} />
+              </Suspense>
+              <LearnLinks page={page} />
             </main>
           </div>
         </div>

@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 const require = createRequire(
   new URL("../../src/netatlas/web/package.json", import.meta.url),
@@ -193,7 +193,7 @@ test("authenticates, displays real empty state, navigates every screen accessibl
   await expect(
     page.getByText("Nenhum alerta no último relatório.", { exact: false }),
   ).toBeVisible();
-  for (const [id, title] of [
+  for (const [id, title, heading = title] of [
     ["devices", "Dispositivos"],
     ["ip-tools", "Sub-redes"],
     ["routes", "Rotas"],
@@ -205,11 +205,16 @@ test("authenticates, displays real empty state, navigates every screen accessibl
     ["security", "Segurança"],
     ["history", "Histórico"],
     ["alerts", "Alertas"],
-    ["help", "Ajuda"],
+    ["learning", "Aprender", "Redes de Computadores"],
+    ["protocols", "Protocolos"],
+    ["labs", "Laboratórios"],
+    ["glossary", "Glossário"],
+    ["references", "Referências"],
+    ["help", "Central de ajuda"],
     ["settings", "Configurações"],
   ]) {
     await navigate(page, id);
-    await expect(page.locator("h1")).toHaveText(title);
+    await expect(page.locator("h1")).toHaveText(heading);
     await expect(page).toHaveTitle(`NetAtlas · ${title}`);
     await expect(
       page.locator(`nav a[href="#${id}"][aria-current="page"]`),
@@ -571,4 +576,150 @@ test("paginates persisted diagnostic history through actual API offsets", async 
       .getByRole("table", { name: "Histórico de diagnósticos" })
       .locator("tbody tr"),
   ).toHaveCount(20);
+});
+
+test("knowledge area: search, article, protocol, lab, help and tool links stay accessible", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "learning");
+  await expect(page).toHaveTitle("NetAtlas · Aprender");
+  await accessible(page);
+  // Accent- and case-insensitive search with PT/EN synonyms.
+  const search = page.getByLabel("Pesquisar conteúdos, protocolos e termos");
+  await search.fill("IPV4 ADDRESSING");
+  const results = page.getByRole("list", { name: "Resultados da pesquisa" });
+  await expect(
+    results.getByRole("link", { name: /Endereçamento IPv4/ }).first(),
+  ).toBeVisible();
+  await search.fill("handshake");
+  await expect(
+    results.getByRole("link", { name: /conexões TCP/ }).first(),
+  ).toBeVisible();
+  await results
+    .getByRole("link", { name: /conexões TCP/ })
+    .first()
+    .click();
+  await expect(page.locator("h1")).toHaveText(/conexões TCP/);
+  await expect(page).toHaveTitle(/NetAtlas · .*TCP/);
+  await expect(
+    page.getByRole("navigation", { name: "Você está em" }),
+  ).toBeVisible();
+  await accessible(page);
+
+  await page.goto(`${origin}/ui/#protocols/tcp`);
+  await expect(page.locator("h1")).toHaveText(
+    "TCP — Transmission Control Protocol",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Estrutura do cabeçalho" }),
+  ).toBeVisible();
+  await expect(page.getByText("Não usa portas")).toHaveCount(0);
+  await accessible(page);
+  await page.goto(`${origin}/ui/#protocols/ospf`);
+  await expect(page.getByText(/Não usa portas/).first()).toBeVisible();
+
+  // Simulations advance only by explicit user action.
+  await page.goto(`${origin}/ui/#labs/ttl`);
+  await expect(page.getByText("Salto 1 de 4")).toBeVisible();
+  await page.getByRole("button", { name: "Ir ao fim" }).click();
+  await expect(
+    page.getByText(/R3 decrementou o TTL de 1 para 0/),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Simulação", { exact: false }).first(),
+  ).toBeVisible();
+  await accessible(page);
+
+  await page.goto(`${origin}/ui/#help/troubleshooting/servidor-nao-responde`);
+  await expect(page.locator("h1")).toHaveText("Um servidor não responde");
+  await expect(
+    page.getByText("Nunca conclua que o equipamento está desligado", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await accessible(page);
+  await page.goto(`${origin}/ui/#help/tools/latency`);
+  await page
+    .getByRole("link", { name: "Abrir Latência e perda" })
+    .first()
+    .click();
+  await expect(page.locator("h1")).toHaveText("Latência e perda");
+  const learn = page.getByRole("navigation", {
+    name: "Aprenda com esta ferramenta",
+  });
+  await learn.locator('a[href="#protocols/icmp"]').click();
+  await expect(page.locator("h1")).toHaveText(/ICMP/);
+
+  await page.goto(`${origin}/ui/#learning/inexistente/pagina`);
+  await expect(page.getByText(/não encontrad/i).first()).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const hash of [
+    "#learning/network/ipv4",
+    "#protocols/ipv4",
+    "#labs/subnetting",
+    "#glossary",
+  ]) {
+    await page.goto(`${origin}/ui/${hash}`);
+    await expect(page.locator("h1")).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      hash,
+    ).toBe(true);
+  }
+  await accessible(page);
+});
+
+test("every lab, protocol, help page and article renders without runtime errors", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const content = path.join(root, "src/netatlas/web/src/knowledge/content");
+  const { labs } = await import(path.join(content, "labs.js"));
+  const { experiments } = await import(path.join(content, "experiments.js"));
+  const markdown = (dir) =>
+    readdirSync(path.join(content, dir), { recursive: true })
+      .filter((name) => name.endsWith(".md"))
+      .map((name) => name.replace(/\.md$/, ""));
+  await connect(page);
+  const audited = [
+    ...labs.map((l) => `#labs/${l.id}`),
+    ...markdown("protocols").map((id) => `#protocols/${id}`),
+  ];
+  const rendered = [
+    ...experiments.map((e) => `#labs/real/${e.id}`),
+    ...markdown("help").map((id) =>
+      id === "platform" ? "#help/platform" : `#help/${id}`,
+    ),
+    ...markdown("learning").map((id) => `#learning/${id}`),
+  ];
+  for (const hash of [...audited, ...rendered]) {
+    await page.goto(`${origin}/ui/${hash}`);
+    // Same-document navigation: the in-memory session must survive.
+    await expect(page.locator(`nav a[aria-current="page"]`), hash).toHaveCount(
+      1,
+    );
+    await expect(page.locator("h1"), hash).toBeVisible();
+    await expect(page.getByText("não encontrado"), hash).toHaveCount(0);
+    if (audited.includes(hash)) await accessible(page);
+  }
+  // Labs and protocols carry the widest content (tables, step lists, fact
+  // grids): no page-level horizontal scroll on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const hash of audited) {
+    await page.goto(`${origin}/ui/${hash}`);
+    await expect(page.locator("h1"), hash).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      hash,
+    ).toBe(true);
+  }
+  expect(errors).toEqual([]);
 });
