@@ -120,6 +120,7 @@ class Hit:
     edition: str | None
     category: str
     kind: str
+    origin: str  # "import" (books, primary) or "netatlas" (complementary)
     priority: int
     score: float
     text: str
@@ -154,9 +155,13 @@ def _segments(snippet: str) -> list[dict[str, Any]]:
     return out
 
 
+# Exercises and interviews mention topics without explaining them: they stay
+# searchable but rank below explanatory text.
+EXERCISE_WEIGHT = 0.4
+
 _SQL = """
 SELECT c.*, d.title AS document_title, d.authors, d.edition, d.category, d.kind,
-       d.route AS document_route,
+       d.route AS document_route, d.origin,
        d.priority, bm25(chunks_fts, 3.0, 1.0) AS rank,
        snippet(chunks_fts, 1, char(2), char(3), '…', 28) AS snippet
 FROM chunks_fts
@@ -164,11 +169,15 @@ JOIN chunks c ON c.id = chunks_fts.rowid
 JOIN documents d ON d.id = c.document_id
 WHERE chunks_fts MATCH ?
   AND d.enabled = 1 AND d.status IN ('indexed', 'partial')
+  AND NOT EXISTS (
+    SELECT 1 FROM json_each(c.flags) WHERE value IN ('navigation', 'bibliography')
+  )
 """
 
 
-def _run(db: Any, query: str, filters: SearchFilters) -> list[Any]:
-    sql, params = _SQL, [query]
+def _run(db: Any, query: str, filters: SearchFilters, origin: str) -> list[Any]:
+    """Candidates from one origin, so neither can crowd the other out."""
+    sql, params = _SQL + " AND d.origin = ?", [query, origin]
     if filters.document_ids is not None:
         ids = [i for i in filters.document_ids if re.fullmatch(r"[0-9a-f]{32}", i)]
         sql += f" AND d.id IN ({','.join('?' * len(ids)) or 'NULL'})"
@@ -179,7 +188,8 @@ def _run(db: Any, query: str, filters: SearchFilters) -> list[Any]:
     if filters.category is not None:
         sql += " AND d.category = ?"
         params.append(filters.category)
-    sql += " ORDER BY rank LIMIT 60"
+    # Priority weighs before the cut (rank < 0: more negative is better).
+    sql += " ORDER BY rank * (1 + d.priority / 100.0) LIMIT 60"
     return db.execute(sql, params).fetchall()
 
 
@@ -226,32 +236,58 @@ def search(
         for strict in (True, False):
             if strict and len(concepts) == 1:
                 continue
-            for row in _run(db, fts_query(concepts, require_all=strict), filters):
+            query = fts_query(concepts, require_all=strict)
+            candidates = [
+                row
+                for origin in ("import", "netatlas")
+                for row in _run(db, query, filters, origin)
+            ]
+            for row in candidates:
                 if row["id"] in rows:
                     continue
                 coverage = _coverage(row, concepts)
                 score = -row["rank"] * (1 + row["priority"] / 100) * (1 + coverage)
                 if strict:
                     score *= 1.5
+                if {"exercise", "interview"} & set(json.loads(row["flags"])):
+                    score *= EXERCISE_WEIGHT
                 rows[row["id"]] = (row, score)
     ranked = sorted(rows.values(), key=lambda item: -item[1])
+    # Imported books are the primary source; NetAtlas content complements
+    # them with at most a third of the slots while books have matches left.
+    cap = max(1, limit // 3)
+    books_left = sum(1 for row, _ in ranked if row["origin"] == "import")
+    deferred: list[tuple[Any, float]] = []
     hits: list[Hit] = []
     used = 0
     for row, score in ranked:
-        if any(
-            h.document_id == row["document_id"]
-            and (h.page_start, h.page_end) == (row["page_start"], row["page_end"])
-            and h.page_start is not None
-            for h in hits
-        ) or any(_similar(h.text, row["text"]) for h in hits):
+        if row["origin"] == "import":
+            books_left -= 1
+        elif books_left and sum(h.origin != "import" for h in hits) >= cap:
+            deferred.append((row, score))
             continue
-        if token_budget is not None and hits and used + row["tokens"] > token_budget:
-            continue
-        hits.append(_hit(row, score))
-        used += row["tokens"]
-        if len(hits) >= limit:
-            break
+        if _admit(hits, row, used, token_budget):
+            hits.append(_hit(row, score))
+            used += row["tokens"]
+            if len(hits) >= limit:
+                return hits
+    for row, score in deferred:
+        if _admit(hits, row, used, token_budget):
+            hits.append(_hit(row, score))
+            used += row["tokens"]
+            if len(hits) >= limit:
+                break
     return hits
+
+
+def _admit(hits: list[Hit], row: Any, used: int, budget: int | None) -> bool:
+    """Skip near-duplicates and chunks that would exceed the token budget.
+
+    Distinct chunks of one page are kept: a page holds about three of them.
+    """
+    duplicate = any(_similar(h.text, row["text"]) for h in hits)
+    over = budget is not None and hits and used + row["tokens"] > budget
+    return not duplicate and not over
 
 
 def _hit(row: Any, score: float) -> Hit:
@@ -262,6 +298,7 @@ def _hit(row: Any, score: float) -> Hit:
         authors=json.loads(row["authors"]),
         edition=row["edition"],
         category=row["category"],
+        origin=row["origin"],
         kind=row["kind"],
         priority=row["priority"],
         score=round(score, 4),

@@ -13,16 +13,35 @@ from netatlas.atlas.retrieval import (
 )
 
 
-def add_doc(kb, doc_id, title, chunks, *, priority=50, category="livro", enabled=True):
+def add_doc(
+    kb,
+    doc_id,
+    title,
+    chunks,
+    *,
+    priority=50,
+    category="livro",
+    enabled=True,
+    origin="import",
+):
     """Insert an already-indexed synthetic document directly (no PDF needed)."""
     with kb._connect() as db:
         db.execute(
-            "INSERT INTO documents (id, sha256, kind, title, authors, edition, "
-            "language, category, priority, enabled, status, size_bytes, "
+            "INSERT INTO documents (id, sha256, kind, origin, title, authors, "
+            "edition, language, category, priority, enabled, status, size_bytes, "
             "page_count, pages_done, chunk_count, imported_at, updated_at) VALUES "
-            "(?, ?, 'pdf', ?, '[\"Autora\"]', '6ª', 'pt-BR', ?, ?, ?, 'indexed', "
+            "(?, ?, 'pdf', ?, ?, '[\"Autora\"]', '6ª', 'pt-BR', ?, ?, ?, 'indexed', "
             "1, 10, 10, ?, '2026-12-28', '2026-12-28')",
-            (doc_id, doc_id, title, category, priority, int(enabled), len(chunks)),
+            (
+                doc_id,
+                doc_id,
+                origin,
+                title,
+                category,
+                priority,
+                int(enabled),
+                len(chunks),
+            ),  # fmt: skip
         )
         for ordinal, chunk in enumerate(chunks):
             db.execute(
@@ -115,6 +134,7 @@ def kb(tmp_path):
         ],
         priority=40,
         category="netatlas",
+        origin="netatlas",
     )
     return kb
 
@@ -197,6 +217,88 @@ def test_disabled_documents_are_not_searched(kb):
     assert all(h.document_id != BOOK for h in search(kb, "controle de fluxo"))
 
 
+def test_index_and_bibliography_chunks_are_not_returned(kb):
+    add_doc(
+        kb,
+        "c" * 32,
+        "Livro com índice",
+        [
+            {
+                "text": "ARP, 346. ARP, tabela, 347. ARP, consulta, 348.",
+                "page": 640,
+                "flags": ["navigation"],
+            },
+            {
+                "text": "RFC 826. PLUMMER. Ethernet Address Resolution Protocol (ARP).",
+                "page": 620,
+                "flags": ["bibliography"],
+            },
+        ],  # fmt: skip
+        priority=100,
+    )
+    hits = search(kb, "Como funciona o ARP?")
+    assert hits and all(h.page_start not in (620, 640) for h in hits)
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Qual a finalidade do ARP?", "Qual o objetivo do ARP?", "Para que serve o ARP?"],
+)
+def test_question_framing_words_are_not_required_terms(question):
+    assert analyze_question(question) == analyze_question("ARP")
+
+
+def test_imported_book_keeps_most_slots_over_many_short_notes(kb):
+    # Many short NetAtlas notes match strongly; filler keeps BM25 realistic.
+    add_doc(
+        kb,
+        "d" * 32,
+        "Notas curtas",
+        [{"text": f"Nota {n}: apresentação de três vias."} for n in range(80)]
+        + [{"text": f"Assunto sem relação número {n}."} for n in range(400)],
+        priority=40,
+        category="netatlas",
+        origin="netatlas",
+    )
+    hits = search(kb, "Como funciona o three-way handshake?")
+    # The fixture book has one matching chunk: it is kept, notes fill the rest.
+    assert any(h.document_id == BOOK for h in hits)
+    add_doc(
+        kb,
+        "e" * 32,
+        "Outro livro",
+        [
+            {"text": f"O TCP usa a apresentação de três vias. {topic}", "page": 200 + n}
+            for n, topic in enumerate(
+                [
+                    "O cliente envia um segmento SYN com número de sequência inicial.",
+                    "O servidor aloca buffers e responde com SYNACK.",
+                    "O cliente confirma com ACK e pode levar dados na carga útil.",
+                    "Ataques de inundação SYN exploram conexões semiabertas.",
+                    "O encerramento usa segmentos FIN em cada direção.",
+                ]
+            )
+        ],  # fmt: skip
+        priority=100,
+    )
+    hits = search(kb, "Como funciona o three-way handshake?")
+    assert sum(h.origin == "netatlas" for h in hits) <= 2
+    assert sum(h.document_id == "e" * 32 for h in hits) >= 3
+
+
+def test_netatlas_content_fills_all_slots_when_books_have_nothing(kb):
+    add_doc(
+        kb,
+        "d" * 32,
+        "Notas",
+        [{"text": f"O VLSM divide redes, exemplo {n}."} for n in range(8)],
+        priority=40,
+        category="netatlas",
+        origin="netatlas",
+    )
+    assert len(search(kb, "VLSM")) == 6
+
+
 def test_no_results_returns_empty_list(kb):
     assert search(kb, "fibra óptica monomodo") == []
 
@@ -245,3 +347,47 @@ def test_search_uses_bound_parameters(kb, monkeypatch):
 def test_retrieval_module_does_not_import_network_or_model_code():
     source = retrieval.__loader__.get_source(retrieval.__name__)
     assert "httpx" not in source and "socket" not in source
+
+
+def test_exercises_rank_below_explanations_of_the_same_topic(kb):
+    add_doc(
+        kb,
+        "f" * 32,
+        "Livro com exercícios",
+        [
+            {
+                "text": "R7. Controle de fluxo: compare controle de fluxo e janela "
+                "de recepção (rwnd) no controle de fluxo do TCP.",
+                "page": 240,
+                "flags": ["exercise"],
+            },
+        ],  # fmt: skip
+        priority=100,
+    )
+    hits = search(kb, "controle de fluxo janela de recepção")
+    assert "exercise" not in hits[0].flags
+    assert any("exercise" in h.flags for h in hits)
+
+
+def test_different_chunks_of_the_same_page_are_both_kept(kb):
+    add_doc(
+        kb,
+        "c" * 32,
+        "Livro denso",
+        [
+            {
+                "text": "Etapa 1. O cliente envia um segmento SYN ao servidor, "
+                "iniciando a apresentação de três vias.",
+                "page": 210,
+            },
+            {
+                "text": "Etapa 3. Ao receber o SYNACK, o cliente envia o ACK e "
+                "conclui a apresentação de três vias.",
+                "page": 210,
+            },
+        ],  # fmt: skip
+    )
+    hits = search(
+        kb, "apresentação de três vias", filters=SearchFilters(document_ids=["c" * 32])
+    )
+    assert len(hits) == 2

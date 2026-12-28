@@ -93,7 +93,8 @@ STOPWORDS = frozenset(
     diferenca diferencas funciona funcionam funcionamento significa significado
     explique explica explicar explicacao defina definicao exemplo exemplos
     serve servem usado usada usados usadas utiliza utilizado utilizada
-    acontece fazer faz feito sua seu suas seus meu minha the of and or what is
+    acontece fazer faz feito sua seu suas seus meu minha finalidade finalidades
+    objetivo objetivos proposito the of and or what is purpose
     are how does do why which between difference
     """.split()
 )
