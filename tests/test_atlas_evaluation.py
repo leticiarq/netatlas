@@ -57,3 +57,60 @@ def test_evaluate_reports_metadata_only(monkeypatch):
     assert flow["first_relevant_rank"] == 1 and flow["page_checks"] == "1/1"
     assert "TEXTO PRIVADO" not in str(report)
     assert report["toc_sections_found_in_body"] == 1
+
+
+def chunk(section, subsection=None, page=10, printed=None, source=None, title="T"):
+    return {
+        "section": section, "subsection": subsection, "section_title": title,
+        "subsection_title": title if subsection else None, "page_start": page,
+        "printed_start": printed, "printed_source": source,
+    }  # fmt: skip
+
+
+def test_structure_uses_body_headings_and_reports_gaps():
+    chunks = [
+        chunk("1.7", "1.7.3", 60, 36, "verified"),
+        chunk("1.7", "1.7.3", 61, 37, "verified"),
+        chunk("1.7", "1.7.5", 62, 38, "inferred"),
+        chunk("1.8", None, 63, None, None),
+    ]
+    report = evaluation.structure_report(FakeKB({}, chunks), "d")
+    numbers = [s["number"] for s in report["sections"]]
+    assert numbers == ["1.7.3", "1.7.5", "1.8"]
+    first = report["sections"][0]
+    assert first["pdf_page"] == 60 and first["printed_page"] == 36
+    assert first["printed_source"] == "verified"
+    unknown = report["sections"][2]
+    assert unknown["printed_page"] is None and unknown["printed_source"] is None
+    assert report["gaps"] == [{"after": "1.7.3", "missing": "1.7.4", "next": "1.7.5"}]
+
+
+def test_structure_compares_body_with_toc_without_inventing_pages():
+    toc = "\n".join(
+        ["SUMÁRIO"]
+        + [f"3.5.{n} Título {n} {180 + n}" for n in range(1, 6)]
+        + ["3.5.6 Gerenciamento 13", "3.6 Princípios 194"]
+    )
+    chunks = [
+        chunk("3.5", "3.5.5", 210, 185, "verified"),
+        chunk("3.5", "3.5.6", 214, 188, "inferred"),
+        chunk("3.6", None, 220, None, None),
+        chunk("3.8", None, 240, 250, "verified"),
+    ]
+    report = evaluation.structure_report(FakeKB({19: toc}, chunks), "d")
+    assert {"3.5.1", "3.5.2"} <= set(report["toc_only"])
+    assert report["body_only"] == ["3.8"]
+    assert report["page_mismatch"] == [
+        {"number": "3.5.6", "body": 188, "toc": 13, "printed_source": "inferred"}
+    ]
+    # Unknown body page is never compared or filled from the TOC.
+    assert all(m["number"] != "3.6" for m in report["page_mismatch"])
+    assert report["sections"][2]["printed_page"] is None
+    assert report["sections"][2]["toc_page"] == 194
+    assert report["toc_out_of_order"] == ["3.5.6"]
+
+
+def test_missing_first_subsection_is_reported_when_its_parent_exists():
+    chunks = [chunk("7.4", None, 480), chunk("7.4", "7.4.2", 488)]
+    report = evaluation.structure_report(FakeKB({}, chunks), "d")
+    assert report["gaps"] == [{"after": "7.4", "missing": "7.4.1", "next": "7.4.2"}]

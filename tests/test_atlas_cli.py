@@ -40,6 +40,9 @@ def test_import_process_status_and_remove_through_cli(tmp_path, capsys, monkeypa
     assert [d["id"] for d in listed] == [doc["id"]]
     status = run(capsys, "knowledge", "--dir", base, "status", doc["id"])
     assert status["errors"] == []
+    structure = run(capsys, "knowledge", "--dir", base, "structure", doc["id"])
+    assert structure["summary"]["sections_in_body"] == 0
+    assert structure["gaps"] == []
     disabled = run(capsys, "knowledge", "--dir", base, "disable", doc["id"])
     assert disabled["enabled"] is False
     removed = run(capsys, "knowledge", "--dir", base, "remove", doc["id"], "--yes")

@@ -154,3 +154,92 @@ def evaluate(
         ),
     }
     return report
+
+
+def structure_report(kb: Any, doc_id: str) -> dict[str, Any]:
+    """Sections as found in the body, checked against the (complementary) TOC.
+
+    The body's numbered headings are the reference. The TOC only flags
+    inconsistencies; its pages are never copied into the body's references.
+    Printed pages keep their source: verified, inferred or None (unavailable).
+    """
+    toc = table_of_contents(kb, doc_id)
+    sections: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for chunk in kb.chunks(doc_id):
+        number = chunk["subsection"] or chunk["section"]
+        if not number or number in seen:
+            continue
+        seen.add(number)
+        sections.append(
+            {
+                "number": number,
+                "title": chunk["subsection_title"] or chunk["section_title"],
+                "pdf_page": chunk["page_start"],
+                "printed_page": chunk["printed_start"],
+                "printed_source": chunk["printed_source"],
+                "toc_page": toc.get(number),
+            }
+        )
+
+    gaps = []
+    last_child: dict[str, int] = {}
+    earlier: set[str] = set()
+
+    for entry in sections:
+        parent, _, last = entry["number"].rpartition(".")
+        index = int(last)
+        previous = last_child.get(parent)
+        if previous is None and parent in earlier:
+            previous = 0  # the parent heading exists: numbering starts at .1
+        if previous is not None and index > previous + 1:
+            missing = [f"{parent}.{n}" for n in range(previous + 1, index)]
+            gaps.append(
+                {
+                    "after": f"{parent}.{previous}" if previous else parent,
+                    "missing": missing[0]
+                    if len(missing) == 1
+                    else f"{missing[0]}–{missing[-1]}",
+                    "next": entry["number"],
+                }
+            )
+        last_child[parent] = max(index, previous or 0)
+        earlier.add(entry["number"])
+
+    toc_chapters = {n.split(".")[0] for n in toc}
+    out_of_order, highest = [], 0
+    for number in sorted(toc, key=_key):
+        if toc[number] < highest:
+            out_of_order.append(number)
+        else:
+            highest = toc[number]
+    mismatches = [
+        {
+            "number": s["number"],
+            "body": s["printed_page"],
+            "toc": s["toc_page"],
+            "printed_source": s["printed_source"],
+        }
+        for s in sections
+        if s["printed_page"] is not None
+        and s["toc_page"] is not None
+        and abs(s["printed_page"] - s["toc_page"]) > 1
+    ]
+    sources = [s["printed_source"] for s in sections]
+    return {
+        "sections": sections,
+        "summary": {
+            "sections_in_body": len(sections),
+            "toc_entries": len(toc),
+            "printed_verified": sources.count("verified"),
+            "printed_inferred": sources.count("inferred"),
+            "printed_unavailable": sources.count(None),
+        },
+        "gaps": gaps,
+        "toc_only": sorted(set(toc) - seen, key=_key),
+        "body_only": sorted(
+            (n for n in seen - set(toc) if n.split(".")[0] in toc_chapters), key=_key
+        ),
+        "page_mismatch": mismatches,
+        "toc_out_of_order": out_of_order,
+    }

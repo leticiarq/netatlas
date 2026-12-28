@@ -63,6 +63,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         ("process", "extrair/retomar o processamento (uma página por vez)"),
         ("reindex", "recriar trechos a partir das páginas já extraídas"),
         ("evaluate", "avaliar a recuperação com perguntas de referência"),
+        ("structure", "seções do corpo do livro comparadas ao sumário"),
         ("enable", "ativar a fonte"),
         ("disable", "desativar a fonte"),
         ("remove", "remover cópia privada e conteúdo derivado"),
@@ -163,7 +164,15 @@ def run(args: argparse.Namespace) -> object:
     """Execute a knowledge subcommand, returning a JSON-serializable result."""
     kb = KnowledgeBase(args.dir or default_directory())
     action = args.knowledge_action
-    if action not in {"list", "import", "search", "check", "sync", "evaluate"}:
+    if action not in {
+        "list",
+        "import",
+        "search",
+        "check",
+        "sync",
+        "evaluate",
+        "structure",
+    }:
         recovered = kb.recover_interrupted()
         if recovered:
             print("retomando processamento interrompido", file=sys.stderr)
@@ -196,6 +205,11 @@ def run(args: argparse.Namespace) -> object:
 
         kb.get(args.id)
         return evaluate(kb, args.id)
+    if action == "structure":
+        from netatlas.atlas.evaluation import structure_report
+
+        kb.get(args.id)
+        return structure_report(kb, args.id)
     if action == "status":
         return _summary(kb, args.id)
     if action == "process":
