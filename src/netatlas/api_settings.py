@@ -9,14 +9,19 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+DEFAULT_STATE_DIR = Path.home() / ".local/state/netatlas/api"
+
 
 class Settings(BaseModel):
     """Environment configuration; never writable through HTTP."""
 
     model_config = ConfigDict(extra="forbid")
-    state_dir: Path = Path.home() / ".local/state/netatlas/api"
+    state_dir: Path = DEFAULT_STATE_DIR
     # Atlas private knowledge base (imported documents and their index).
-    knowledge_dir: Path = Path.home() / ".local/state/netatlas/knowledge"
+    # Default: ~/.local/state/netatlas/knowledge (same as the CLI) with the
+    # default state_dir; otherwise a "knowledge" directory inside state_dir.
+    knowledge_dir: Path | None = None
+    atlas_enabled: bool = True
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)
     token: SecretStr = SecretStr("")
@@ -71,6 +76,14 @@ class Settings(BaseModel):
                     else value
                 )
         return cls.model_validate(values)
+
+    @property
+    def knowledge_path(self) -> Path:
+        if self.knowledge_dir is not None:
+            return self.knowledge_dir
+        if self.state_dir == DEFAULT_STATE_DIR:
+            return DEFAULT_STATE_DIR.parent / "knowledge"
+        return self.state_dir / "knowledge"
 
     def authorize(self, host: str, port: int | None = None) -> str:
         """Allow literal unicast IPs only; no DNS rebinding or implicit resolver."""

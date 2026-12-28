@@ -50,6 +50,8 @@ from netatlas.api_schemas import (
     VLSMRequest,
 )
 from netatlas.api_settings import Settings
+from netatlas.atlas.api import build_router as build_atlas_router
+from netatlas.atlas.service import AtlasService
 from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
 from netatlas.inventory import _save as save_inventory
@@ -331,6 +333,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store = Store(settings.state_dir, settings.retention_rows)
         with locked(settings.state_dir / "server"):
             app.state.backend = Backend(settings, store)
+            # Optional assistant: its failures are reported, never fatal.
+            app.state.atlas = AtlasService(
+                settings.knowledge_path, enabled=settings.atlas_enabled
+            )
             yield
 
     app = FastAPI(
@@ -628,6 +634,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ("/alerts", "alerts"),
     ):
         add_page(path, table)
+    router.include_router(build_atlas_router(lambda: app.state.atlas))
     app.include_router(router)
     if (WEB_DIST / "index.html").is_file():
         app.mount("/ui", StaticFiles(directory=WEB_DIST, html=True), name="dashboard")

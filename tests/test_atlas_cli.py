@@ -81,3 +81,33 @@ def test_api_settings_accept_the_knowledge_directory_variable(monkeypatch, tmp_p
     monkeypatch.setenv("NETATLAS_TOKEN", "t" * 32)
     monkeypatch.setenv("NETATLAS_KNOWLEDGE_DIR", str(tmp_path / "kb"))
     assert Settings.from_env().knowledge_dir == tmp_path / "kb"
+
+
+def test_sync_and_search_without_any_model(tmp_path, capsys):
+    base = str(tmp_path / "kb")
+    synced = run(capsys, "knowledge", "--dir", base, "sync")
+    assert synced["added"] > 100
+    results = run(capsys, "knowledge", "--dir", base, "search", "Como funciona o ARP?")
+    assert results and results[0]["location"]["route"].startswith("#")
+    assert len(results[0]["excerpt"]) <= 300
+    again = run(capsys, "knowledge", "--dir", base, "sync")
+    assert again["added"] == 0 and again["unchanged"] == synced["added"]
+    assert run(capsys, "knowledge", "--dir", base, "check")["ok"] is True
+
+
+def test_search_rejects_empty_questions(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["knowledge", "--dir", str(tmp_path / "kb"), "search", "o que é?"])
+    assert "termos" in capsys.readouterr().err
+
+
+def test_knowledge_path_defaults(tmp_path):
+    from netatlas.api_settings import DEFAULT_STATE_DIR, Settings
+
+    token = "t" * 32
+    default = Settings(token=token)
+    assert default.knowledge_path == DEFAULT_STATE_DIR.parent / "knowledge"
+    custom = Settings(token=token, state_dir=tmp_path / "state")
+    assert custom.knowledge_path == tmp_path / "state" / "knowledge"
+    explicit = Settings(token=token, knowledge_dir=tmp_path / "kb")
+    assert explicit.knowledge_path == tmp_path / "kb"
