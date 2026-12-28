@@ -730,6 +730,10 @@ test("Atlas query mode searches the local base and manages it without AI", async
   await connect(page);
   await navigate(page, "atlas");
   await expect(page).toHaveTitle("NetAtlas · Atlas");
+  await page
+    .getByRole("navigation", { name: "Seções do Atlas" })
+    .getByRole("link", { name: "Consulta (sem IA)" })
+    .click();
   await expect(page.getByText(/não gera texto com IA/)).toBeVisible();
   await accessible(page);
   const question = page.getByLabel("Pergunta ou termo");
@@ -773,4 +777,149 @@ test("Atlas query mode searches the local base and manages it without AI", async
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Remover" })).toHaveCount(0);
   await accessible(page);
+});
+
+test("Atlas assistant mode answers with verified references, follow-ups and cancellation", async ({
+  page,
+}) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await connect(page);
+  await navigate(page, "atlas");
+  await expect(page.getByText(/Modo assistente · modelo local/)).toBeVisible();
+  await accessible(page);
+  const question = page.getByLabel("Sua pergunta");
+  const send = page.getByRole("button", { name: "Enviar", exact: true });
+
+  await question.fill("Como funciona o ARP?");
+  await send.click();
+  const answer = page
+    .getByRole("article", { name: "Resposta do Atlas" })
+    .last();
+  await expect(answer.getByText(/Resumo:/)).toBeVisible();
+  // Backend validation: unknown source removed, invented page neutralized.
+  await expect(answer.locator(".atlas-cite")).toHaveCount(1);
+  await expect(answer.getByText(/página \[não verificado\]/)).toBeVisible();
+  await expect(
+    answer.getByText(/citação a uma fonte inexistente removida/),
+  ).toBeVisible();
+  // Model text is rendered as text, never as markup.
+  await expect(page.locator("img[src=x]")).toHaveCount(0);
+  await expect(answer.getByText(/<img src=x/)).toBeVisible();
+  await expect(
+    answer.getByText("Fundamentada nos conteúdos do NetAtlas"),
+  ).toBeVisible();
+  const cited = answer.getByRole("region", { name: "Fontes consultadas" });
+  await expect(cited.getByText(/fonte-01 · NetAtlas/)).toBeVisible();
+  await expect(
+    cited.getByRole("link", { name: "Abrir no NetAtlas" }),
+  ).toHaveAttribute("href", /^#/);
+  await answer.getByRole("button", { name: "Ir para fonte-01" }).click();
+  await expect(cited.getByRole("listitem").first()).toBeFocused();
+  await expect(page).toHaveURL(/#atlas$/);
+
+  // Follow-up in the same conversation, then a new conversation.
+  await question.fill("Explique de maneira mais simples.");
+  await send.click();
+  await expect(
+    page.getByRole("article", { name: "Resposta do Atlas" }),
+  ).toHaveCount(2);
+  await accessible(page);
+  await page.getByRole("button", { name: "Nova conversa" }).click();
+  await expect(
+    page.getByRole("article", { name: "Resposta do Atlas" }),
+  ).toHaveCount(0);
+
+  // Cancellation: the request is aborted and the server is told to stop.
+  let cancelled = false;
+  await page.route("**/api/v1/atlas/chat/cancel", async (route) => {
+    cancelled = true;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ schema_version: 1, data: { cancelled: true } }),
+    });
+  });
+  await page.route("**/api/v1/atlas/chat", () => new Promise(() => {}));
+  await question.fill("Como funciona o ARP?");
+  await send.click();
+  await page.getByRole("button", { name: "Cancelar resposta" }).click();
+  await expect(page.getByText(/Resposta cancelada/)).toBeVisible();
+  expect(cancelled).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("Atlas unavailable keeps query mode working and offers no external fallback", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/atlas/model", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        schema_version: 1,
+        data: { available: false, reason: "Ollama local não está respondendo" },
+      }),
+    }),
+  );
+  await connect(page);
+  await navigate(page, "atlas");
+  await expect(
+    page.getByText(
+      /Modo assistente indisponível: Ollama local não está respondendo/,
+    ),
+  ).toBeVisible();
+  await expect(page.getByLabel("Sua pergunta")).toBeDisabled();
+  await page
+    .getByRole("link", { name: "Usar o modo consulta (sem IA)" })
+    .click();
+  await page.getByLabel("Pergunta ou termo").fill("ARP");
+  await page.getByRole("button", { name: "Pesquisar", exact: true }).click();
+  await expect(page.getByText(/trecho\(s\) encontrado\(s\)/)).toBeVisible();
+  await accessible(page);
+});
+
+test("a diagnostic result is explained by the Atlas only after the user confirms the shared fields", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/diagnostics/connectivity", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        schema_version: 1,
+        data: {
+          kind: "connectivity",
+          destination: "192.0.2.1",
+          status: "replied",
+          sent: 1,
+          received: 1,
+          packet_loss_percent: 0,
+          rtt_avg_ms: 180,
+          api_token: "não deve ser compartilhado",
+        },
+      }),
+    }),
+  );
+  await connect(page);
+  await navigate(page, "diagnostics");
+  await page.getByLabel("IP de destino autorizado").fill("192.0.2.1");
+  await page.getByLabel("Confirmo autorização").check();
+  await page.getByRole("button", { name: "Executar diagnóstico" }).click();
+  await page
+    .getByRole("button", { name: "Explicar resultado com Atlas" })
+    .click();
+  const confirm = page.getByRole("group", { name: "Compartilhar com o Atlas" });
+  await expect(confirm.getByText(/"rtt_avg_ms": 180/)).toBeVisible();
+  await expect(confirm.getByText(/api_token/)).toHaveCount(0);
+  await accessible(page);
+  await confirm
+    .getByRole("button", { name: "Compartilhar e explicar" })
+    .click();
+  await expect(page).toHaveURL(/#atlas$/);
+  const answer = page.getByRole("article", { name: "Resposta do Atlas" });
+  await expect(answer.getByText(/RTT de 180 ms/)).toBeVisible();
+  await expect(
+    page.getByText(/Dados do diagnóstico compartilhados/),
+  ).toBeVisible();
 });

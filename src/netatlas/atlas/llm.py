@@ -99,6 +99,9 @@ class OllamaClient:
     max_tokens: int = 600
     timeout: float = 180.0
     keep_alive: str = "2m"
+    # Measured on the reference notebook (i5-1235U): 6 threads process the
+    # prompt ~30% faster than Ollama's default and leave cores for NetAtlas.
+    num_thread: int = 6
     opener: Opener = field(default=_open, repr=False)
 
     def __post_init__(self) -> None:
@@ -169,6 +172,7 @@ class OllamaClient:
             "options": {
                 # The same num_ctx on every call: changing it reloads the model.
                 "num_ctx": self.num_ctx,
+                "num_thread": self.num_thread,
                 "num_predict": max_tokens or self.max_tokens,
                 "temperature": temperature,
                 "top_p": 0.9,

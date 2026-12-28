@@ -343,6 +343,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     max_tokens=settings.atlas_max_tokens,
                     timeout=settings.atlas_timeout,
                     keep_alive=settings.atlas_keep_alive,
+                    num_thread=settings.atlas_num_thread,
                 )
                 if settings.atlas_enabled and settings.atlas_ai_enabled
                 else None

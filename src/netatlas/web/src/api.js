@@ -19,8 +19,37 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Read an NDJSON body incrementally, calling onEvent for each object. Lines
+ * that are not JSON objects are ignored; a partial last line waits for more.
+ */
+export async function readEvents(body, onEvent) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  const emit = (line) => {
+    if (!line.trim()) return;
+    try {
+      const event = JSON.parse(line);
+      if (event && typeof event === "object" && typeof event.type === "string")
+        onEvent(event);
+    } catch {
+      /* ignore malformed lines */
+    }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    pending += decoder.decode(value, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop();
+    lines.forEach(emit);
+  }
+  emit(pending + decoder.decode());
+}
+
 export function createApi(token, unauthorized = () => {}, fetcher = fetch) {
-  return async function request(
+  const request = async function request(
     path,
     { method = "GET", body, signal, timeout = 15000 } = {},
   ) {
@@ -102,6 +131,58 @@ export function createApi(token, unauthorized = () => {}, fetcher = fetch) {
       clearTimeout(timer);
     }
   };
+  /** POST with a streamed NDJSON answer (Atlas chat). No overall timeout:
+   *  the server bounds the generation; the caller cancels with `signal`. */
+  request.stream = async (path, { body, signal, onEvent }) => {
+    if (!/^\/[a-z][a-z0-9/_-]*$/.test(path))
+      throw new ApiError("Caminho de API inválido.");
+    let response;
+    try {
+      response = await fetcher(`/api/v1${path}`, {
+        method: "POST",
+        signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        credentials: "omit",
+        mode: "same-origin",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        cache: "no-store",
+      });
+    } catch {
+      if (signal?.aborted) throw new ApiError("Resposta cancelada.");
+      throw new ApiError(
+        "Não foi possível acessar a API. Confira se o servidor está disponível.",
+      );
+    }
+    if (response.status === 401) {
+      unauthorized();
+      throw new ApiError(
+        "Sessão expirada ou token inválido. Conecte novamente.",
+        401,
+      );
+    }
+    if (!response.ok) {
+      let message = "A API rejeitou a requisição.";
+      try {
+        const data = JSON.parse(await response.text());
+        if (typeof data.error === "string") message = data.error.slice(0, 200);
+      } catch {
+        /* keep the generic message */
+      }
+      throw new ApiError(message, response.status);
+    }
+    try {
+      await readEvents(response.body, onEvent);
+    } catch {
+      if (signal?.aborted) throw new ApiError("Resposta cancelada.");
+      throw new ApiError("A conexão com a API foi interrompida.");
+    }
+  };
+  return request;
 }
 
 export function formValues(event) {

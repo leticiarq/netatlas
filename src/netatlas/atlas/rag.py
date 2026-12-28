@@ -45,7 +45,7 @@ SYSTEM_PROMPT = """Você é Atlas, o assistente especializado em Redes de Comput
 Sua função é ensinar conceitos de redes, explicar protocolos, orientar experimentos, auxiliar na interpretação de diagnósticos e explicar como utilizar as ferramentas da plataforma.
 
 Utilize prioritariamente as fontes fornecidas, especialmente o livro de James Kurose e Keith Ross (6ª edição, 2013).
-Produza explicações originais em português brasileiro, com definições claras, exemplos e comparações. Seja conciso quando uma resposta curta bastar.
+Produza explicações originais em português brasileiro. Para conceitos, organize em parágrafos curtos: definição, como funciona, um exemplo e a relação com outros conceitos. Para perguntas simples ou pedidos de resumo, seja breve.
 Não reproduza partes extensas de livros.
 
 Regras de fontes:
@@ -87,13 +87,15 @@ REWRITE_SCHEMA = {
 }
 
 # Retrieval limits for the model context (num_ctx 4096: ~700 system prompt,
-# ~1800 sources, ~400 history and question, up to 600 answer tokens).
-SOURCE_LIMIT = 5
-SOURCE_TOKENS = 1800
+# ~1400 sources, ~200 history and question, up to 600 answer tokens). On this
+# CPU the prompt is processed at ~50-60 tokens/s: every source token costs
+# time before the first word of the answer.
+SOURCE_LIMIT = 4
+SOURCE_TOKENS = 1400
 MAX_REWRITES = 1
 RRF_K = 10
 HISTORY_TURNS = 2
-HISTORY_CHARS = 600
+HISTORY_CHARS = 300
 
 
 # -- 1. Is the lexical result good enough? ---------------------------------
@@ -246,19 +248,33 @@ def build_messages(
             "Explique o que os resultados significam, protocolos e conceitos envolvidos, "
             "possíveis causas (como hipóteses), limitações e testes complementares."
         )
-    parts.append(f"Pergunta: {_clean(question, 600)}")
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for asked, answered in history[-HISTORY_TURNS:]:
-        messages.append({"role": "user", "content": _clean(asked, HISTORY_CHARS)})
-        messages.append(
-            {"role": "assistant", "content": _clean(answered, HISTORY_CHARS)}
+    previous = [asked for asked, _ in history[-HISTORY_TURNS:]]
+    if previous:
+        # Only the earlier questions: a small model shown its own previous
+        # answer tends to repeat it instead of answering the new request.
+        parts.append(
+            "Perguntas anteriores desta conversa (contexto): "
+            + " | ".join(_clean(asked, HISTORY_CHARS) for asked in previous)
+            + "\nO pedido atual pode se referir a elas. Escreva um texto novo; "
+            "não repita a resposta anterior."
         )
-    messages.append({"role": "user", "content": "\n\n".join(parts)})
-    return messages
+    parts.append(f"Pergunta: {_clean(question, 600)}")
+    if blocks:
+        # Small models follow the end of the prompt best: repeat the citation rule.
+        parts.append(
+            "Responda em português brasileiro. Depois de cada informação tirada "
+            "das fontes, escreva o identificador entre colchetes, por exemplo "
+            "[fonte-01]. Cite só as fontes que usou. Não escreva páginas nem "
+            "capítulos."
+        )
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "\n\n".join(parts)},
+    ]
 
 
 # -- 4. Validate the answer -------------------------------------------------
-_CITATION = re.compile(r"\[([^\[\]\n]{1,80})\]")
+_CITATION = re.compile(r"\[([^\[\]\n]{1,80})\]|\((fontes?[^()\n]{0,60})\)", re.I)
 _CITED_NUMBER = re.compile(r"fontes?\s*[-_ nº.:#]*\s*(\d{1,2})", re.I)
 _PAGE = re.compile(r"\b(p[áa]g(?:ina)?s?\.?|p\.)\s*(\d{1,4})", re.I)
 _CHAPTER = re.compile(r"\b(cap[íi]tulo|cap\.)\s*(\d{1,2})", re.I)
@@ -279,7 +295,7 @@ def validate_answer(text: str, sources: list[Hit]) -> Checked:
     cited: list[int] = []
 
     def citation(match: re.Match[str]) -> str:
-        inside = match.group(1)
+        inside = match.group(1) or match.group(2)
         if "fonte" not in inside.lower():
             return match.group(0)
         numbers = [int(n) for n in _CITED_NUMBER.findall(inside)]
@@ -292,6 +308,10 @@ def validate_answer(text: str, sources: list[Hit]) -> Checked:
         return "".join(f"[fonte-{n:02d}]" for n in dict.fromkeys(valid))
 
     text = _CITATION.sub(citation, text)
+    text, unsupported_cites = _drop_unsupported(text, sources)
+    if unsupported_cites:
+        warnings.append("citação sem correspondência no trecho citado removida")
+    cited = [n for n in cited if f"[fonte-{n:02d}]" in text]
 
     pages = set()
     chapters = set()
@@ -337,6 +357,50 @@ def validate_answer(text: str, sources: list[Hit]) -> Checked:
     return Checked(
         text=text.strip(), cited=cited, warnings=list(dict.fromkeys(warnings))
     )
+
+
+_WORD = re.compile(r"[a-z0-9]{5,}")
+_SENTENCE_END = re.compile(r"(?<=[.!?:;])\s+|\n+")
+_MARK = re.compile(r"\[fonte-(\d{2})\]")
+MIN_SHARED_WORDS = 2
+
+
+def _content_words(text: str) -> set[str]:
+    folded = unicodedata.normalize("NFKD", text.lower())
+    plain = "".join(c for c in folded if not unicodedata.combining(c))
+    return {w[:6] for w in _WORD.findall(plain)}  # 6-char prefix: plural/gender
+
+
+def _drop_unsupported(text: str, sources: list[Hit]) -> tuple[str, int]:
+    """Remove citations whose sentence shares almost no words with the source.
+
+    A lexical check, not proof of support: it catches citations attached to
+    unrelated sentences, never confirms that a cited claim is right.
+    """
+    vocab = {
+        n: _content_words(hit.heading + " " + hit.text)
+        for n, hit in enumerate(sources, 1)
+    }
+    removed = 0
+    out: list[str] = []
+    claim = ""
+    for piece in re.split(r"(\[fonte-\d{2}\])", text):
+        match = _MARK.fullmatch(piece)
+        if not match:
+            out.append(piece)
+            # The claim is the text since the previous sentence boundary,
+            # or the previous sentence when the citation stands alone.
+            parts = [p for p in _SENTENCE_END.split(piece) if p.strip()]
+            if parts:
+                claim = parts[-1] if piece.strip() else claim
+            continue
+        words = _content_words(claim)
+        if len(words & vocab.get(int(match.group(1)), set())) >= MIN_SHARED_WORDS:
+            out.append(piece)
+        else:
+            removed += 1
+    cleaned = re.sub(r"[ \t]+([.,;:])", r"\1", "".join(out))
+    return re.sub(r"[ \t]{2,}", " ", cleaned), removed
 
 
 def reference(index: int, hit: Hit) -> dict[str, Any]:

@@ -1,16 +1,20 @@
 import { PageHeader } from "../components.jsx";
+import { Chat } from "./Chat.jsx";
 import { Consult } from "./Consult.jsx";
 import { Knowledge } from "./Knowledge.jsx";
 import "./atlas.css";
 
 const sections = [
-  ["", "Consulta"],
+  ["", "Conversa"],
+  ["consulta", "Consulta (sem IA)"],
   ["knowledge", "Base de conhecimento"],
 ];
 
-/** #atlas (query mode) and #atlas/knowledge (knowledge base management). */
+/** #atlas (assistant), #atlas/consulta (query mode), #atlas/knowledge. */
 export function Atlas({ params = [] }) {
-  const current = params[0] === "knowledge" ? "knowledge" : "";
+  const current = sections.some(([id]) => id && id === params[0])
+    ? params[0]
+    : "";
   return (
     <>
       <PageHeader
@@ -29,7 +33,13 @@ export function Atlas({ params = [] }) {
           </a>
         ))}
       </nav>
-      {current === "knowledge" ? <Knowledge /> : <Consult />}
+      {current === "knowledge" ? (
+        <Knowledge />
+      ) : current === "consulta" ? (
+        <Consult />
+      ) : (
+        <Chat />
+      )}
     </>
   );
 }

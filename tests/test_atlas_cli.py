@@ -135,10 +135,11 @@ def test_ask_uses_the_local_model_and_returns_verified_references(
     tmp_path, capsys, monkeypatch
 ):
     from test_atlas_chat_api import FakeClient
+    from test_atlas_rag import ECHO
 
     from netatlas.atlas import cli as atlas_cli
 
-    fake = FakeClient(answer="O ARP mapeia endereços [fonte-01].")
+    fake = FakeClient(answer=ECHO)
     monkeypatch.setattr(atlas_cli, "_client", lambda args: fake)
     base = str(tmp_path / "kb")
     run(capsys, "knowledge", "--dir", base, "sync")

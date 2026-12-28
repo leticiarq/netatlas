@@ -33,6 +33,7 @@ import {
   useScope,
 } from "./components.jsx";
 import { Interpretation } from "./interpretation.jsx";
+import { ExplainWithAtlas } from "./atlas-explain.jsx";
 
 const mono = (value) => <span className="mono">{value ?? "—"}</span>;
 
@@ -606,6 +607,7 @@ export function DiagnosticResult({ data }) {
         />
       )}
       <Interpretation data={data} />
+      <ExplainWithAtlas data={data} />
       <JsonDetails data={data} />
       <p className="footnote">
         {data.note || uncertainty} HTTP 200 na API indica que houve um resultado

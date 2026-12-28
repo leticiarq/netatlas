@@ -84,6 +84,45 @@ def synthetic_sample(config, stop):
     }
 
 
+class SyntheticModel:
+    """Scripted stand-in for the local Ollama model: browser tests never reach it.
+
+    Its answers deliberately include an unknown citation, an invented page and
+    markup, so the browser test sees the backend validation and text escaping.
+    """
+
+    def __init__(self, **kwargs):
+        self.model = kwargs.get("model", "qwen3-vl:2b-instruct")
+
+    def status(self):
+        return {"available": True, "model": self.model, "parameters": "1.7B",
+                "loaded": False}  # fmt: skip
+
+    def unload(self):
+        return None
+
+    def complete(self, messages, **kwargs):
+        return '{"termos": ["controle de fluxo"]}'
+
+    def chat(self, messages, *, cancel=None, usage=None, **kwargs):
+        context = messages[-1]["content"]
+        if "<diagnostico>" in context:
+            text = (
+                "O destino respondeu ao ICMP com RTT de 180 ms [fonte-01]. "
+                "Hipótese: distância ou fila; não é uma conclusão."
+            )
+        else:
+            # Restate the first source (so its citation is supported), then add
+            # an unknown source, an invented page and markup.
+            body = context.split('<fonte id="fonte-01">', 1)[1].split("\n", 2)[2]
+            text = (
+                "**Resumo:** " + " ".join(body.split()[:20]) + " [fonte-01]. "
+                "Veja a página 999 [fonte-07]. <img src=x onerror=alert(1)>"
+            )
+        for word in text.split(" "):
+            yield word + " "
+
+
 def unix_only(family: int = socket.AF_INET, *args, **kwargs):
     if family != socket.AF_UNIX:
         raise AssertionError("browser bridge attempted an INET socket")
@@ -103,6 +142,7 @@ with (
     patch.object(api, "default_gateway", lambda: []),
     patch.object(api.monitoring, "_collect", synthetic_sample),
     patch.object(api.protocols, "tls_check", synthetic_tls),
+    patch.object(api, "OllamaClient", SyntheticModel),
 ):
     settings = Settings(
         state_dir=Path(directory),

@@ -97,21 +97,6 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.atlas-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-control);
-  background: var(--accent-soft);
-}
-.atlas-confirm p {
-  flex-basis: 100%;
-  margin: 0;
-}
 .atlas-toggle {
   font-size: 13px;
   white-space: nowrap;
@@ -119,4 +104,96 @@
 .atlas-muted {
   font-size: 13px;
   color: var(--text-muted);
+}
+.atlas-model {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  font-size: 14px;
+}
+.atlas-model p {
+  margin: 0 0 8px;
+}
+.atlas-model-on {
+  background: var(--positive-soft);
+  color: var(--positive-text);
+}
+.atlas-model-off {
+  border: 1px solid var(--divider);
+  background: var(--surface-soft);
+}
+.atlas-thread {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.atlas-message {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+}
+.atlas-question-bubble {
+  justify-self: end;
+  max-width: 80%;
+  background: var(--accent-soft);
+  white-space: pre-wrap;
+}
+.atlas-answer {
+  border: 1px solid var(--divider);
+  background: var(--surface);
+}
+.atlas-answer h3 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+.atlas-answer-text p,
+.atlas-answer-text ul {
+  margin: 0 0 10px;
+}
+.atlas-cite {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  display: inline-block;
+  min-width: 1.4em;
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--sidebar);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+  vertical-align: 1px;
+}
+.atlas-cite:hover,
+.atlas-cite:focus-visible {
+  background: var(--accent-soft);
+}
+.atlas-ref-id {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.atlas-grounding {
+  margin: 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--positive-text);
+}
+.atlas-grounding-conhecimento_geral {
+  color: var(--accent-text);
+}
+.atlas-stage {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.atlas-chat textarea {
+  width: 100%;
+  resize: vertical;
 }

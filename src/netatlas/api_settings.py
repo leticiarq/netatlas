@@ -29,6 +29,7 @@ class Settings(BaseModel):
     atlas_num_ctx: int = Field(default=4096, ge=2048, le=8192)
     atlas_max_tokens: int = Field(default=600, ge=128, le=1024)
     atlas_timeout: int = Field(default=240, ge=30, le=600)
+    atlas_num_thread: int = Field(default=6, ge=1, le=32)
     atlas_keep_alive: str = Field(default="2m", pattern=r"^(0|[1-9][0-9]{0,3}[sm])$")
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)

@@ -139,6 +139,7 @@ def test_chat_streams_text_and_records_usage():
     assert body["options"]["num_ctx"] == 4096
     assert body["options"]["num_predict"] == 300
     assert body["keep_alive"] == "2m"
+    assert body["options"]["num_thread"] == 6
     assert usage.prompt_tokens == 120
     assert usage.tokens_per_second == 3
     assert usage.load_seconds == 2

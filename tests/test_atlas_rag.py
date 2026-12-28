@@ -28,6 +28,9 @@ def kb(tmp_path):
     return build_kb(tmp_path)
 
 
+ECHO = "<eco da primeira fonte>"
+
+
 class FakeModel:
     """Scripted local model; records every call."""
 
@@ -45,7 +48,12 @@ class FakeModel:
             raise self.fail
         usage = usage or Usage()
         usage.first_token_seconds, usage.answer_tokens = 0.1, 3
-        for word in self.answer.split(" "):
+        answer = self.answer
+        if answer == ECHO:  # restate the first source received, citing it
+            context = messages[-1]["content"]
+            body = context.split('<fonte id="fonte-01">', 1)[1].split("\n", 2)[2]
+            answer = " ".join(body.split()[:25]) + " [fonte-01]."
+        for word in answer.split(" "):
             if cancel is not None and cancel.is_set():
                 raise Cancelled("geração cancelada")
             yield word + " "
@@ -185,24 +193,28 @@ def test_context_carries_no_pages_and_warns_about_weak_evidence(kb):
     assert "podem não responder" in context
 
 
-def test_history_is_limited_to_recent_turns(kb):
-    history = [(f"pergunta {n}", "r" * 5000) for n in range(6)]
+def test_history_sends_recent_questions_but_not_previous_answers(kb):
+    history = [(f"pergunta {n}", "texto antigo " * 300) for n in range(6)]
     messages = build_messages(
         "P?", [], history=history, diagnostic=None, evidence_ok=True
     )
-    assert len(messages) == 2 + 2 * rag.HISTORY_TURNS
-    assert all(len(m["content"]) <= rag.HISTORY_CHARS for m in messages[1:-1])
+    assert [m["role"] for m in messages] == ["system", "user"]
+    context = messages[-1]["content"]
+    assert "pergunta 4 | pergunta 5" in context and "pergunta 3" not in context
+    assert "texto antigo" not in context
 
 
 # -- answer validation ------------------------------------------------------------
 def test_unknown_citations_are_removed_and_valid_ones_normalized(kb):
     sources = search(kb, "controle de fluxo")[:2]
     checked = validate_answer(
-        "A janela limita o envio [fonte-01]. Ver [Fonte 2] e [fonte-07]. Tabela [3].",
+        "O destinatário anuncia a janela de recepção [fonte-01]. O controle de "
+        "fluxo protege o receptor [Fonte 2] e [fonte-07]. Tabela [3].",
         sources,
     )
     assert checked.text == (
-        "A janela limita o envio [fonte-01]. Ver [fonte-02] e . Tabela [3]."
+        "O destinatário anuncia a janela de recepção [fonte-01]. O controle de "
+        "fluxo protege o receptor [fonte-02] e. Tabela [3]."
     )
     assert checked.cited == [1, 2]
     assert "citação a uma fonte inexistente removida" in checked.warnings
@@ -312,8 +324,11 @@ def test_follow_up_keeps_the_subject_of_the_conversation(kb):
     retrieval = next(e for e in events if e["type"] == "retrieval")
     assert retrieval["query"] == "Como funciona o ARP?"
     assert retrieval["sources"][0]["section"] == "5.4"
-    history = model.calls[-1]["messages"]
-    assert history[1]["content"] == "Como funciona o ARP?"
+    context = model.calls[-1]["messages"][-1]["content"]
+    assert (
+        "Perguntas anteriores desta conversa (contexto): Como funciona o ARP?"
+        in context
+    )
 
 
 def test_cancellation_stops_the_answer(kb):
@@ -338,3 +353,47 @@ def test_answer_without_sources_is_labelled_general_knowledge(kb):
     done = list(rag.answer_events(kb, model, conversation, "qwerty asdfgh"))[-1]
     assert done["grounding"] == "conhecimento_geral"
     assert done["evidence_ok"] is False
+
+
+def test_citation_rule_is_repeated_after_the_question(kb):
+    hits = search(kb, "controle de fluxo")
+    context = build_messages("P?", hits, history=[], diagnostic=None, evidence_ok=True)[
+        -1
+    ]["content"]
+    assert context.index("Pergunta: P?") < context.index("Cite só as fontes que usou")
+
+
+def test_parenthesized_citations_are_recognized(kb):
+    sources = search(kb, "controle de fluxo")[:2]
+    checked = validate_answer(
+        "O destinatário anuncia a janela de recepção (fonte-01). O controle de "
+        "fluxo protege o receptor (fonte-02, fonte-09).",
+        sources,
+    )
+    assert checked.text == (
+        "O destinatário anuncia a janela de recepção [fonte-01]. O controle de "
+        "fluxo protege o receptor [fonte-02]."
+    )
+    assert checked.cited == [1, 2]
+    assert "(nota)" in validate_answer("Sem citação (nota).", sources).text
+
+
+def test_citations_attached_to_unrelated_sentences_are_removed(kb):
+    sources = search(kb, "controle de fluxo")  # flow-control chunk first
+    checked = validate_answer(
+        "O remetente respeita a janela de recepção anunciada [fonte-01]. "
+        "Bananas amadurecem rapidamente no verão [fonte-01].",
+        sources,
+    )
+    assert checked.text.count("[fonte-01]") == 1
+    assert "verão." in checked.text
+    assert "citação sem correspondência no trecho citado removida" in checked.warnings
+    assert checked.cited == [1]
+
+
+def test_citation_after_its_sentence_uses_that_sentence(kb):
+    sources = search(kb, "controle de fluxo")
+    checked = validate_answer(
+        "O destinatário anuncia a janela de recepção.\n[fonte-01]", sources
+    )
+    assert "[fonte-01]" in checked.text

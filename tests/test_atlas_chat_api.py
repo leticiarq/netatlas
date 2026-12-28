@@ -6,7 +6,7 @@ import json
 
 import pytest
 from test_atlas_api import make_client, settings  # noqa: F401 - fixture
-from test_atlas_rag import FakeModel
+from test_atlas_rag import ECHO, FakeModel
 
 from netatlas.atlas.llm import ModelUnavailable
 
@@ -59,7 +59,8 @@ def test_chat_requires_assistant_mode_and_query_mode_still_works(app_client):
 
 def test_chat_streams_events_with_verified_references(app_client):
     model = with_model(
-        app_client, FakeClient(answer="O ARP mapeia IP em MAC [fonte-01].")
+        app_client,
+        FakeClient(answer=ECHO),
     )
     response = ask(app_client, "Como funciona o ARP?")
     assert response.status_code == 200
@@ -88,7 +89,7 @@ def test_follow_up_uses_the_same_conversation(app_client):
     assert second[0]["conversation_id"] == conversation
     retrieval = next(e for e in second if e["type"] == "retrieval")
     assert retrieval["query"] == "Como funciona o ARP?"
-    assert model.calls[-1]["messages"][1]["content"] == "Como funciona o ARP?"
+    assert "Como funciona o ARP?" in model.calls[-1]["messages"][-1]["content"]
 
 
 def test_new_conversation_forgets_the_history(app_client):
