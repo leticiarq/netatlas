@@ -36,15 +36,15 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 
 | # | Etapa | Estado |
 | --- | --- | --- |
-| 1 | Extração e avaliação do OCR | Amostra avaliada; OCR integral aguardando aprovação |
+| 1 | Extração e avaliação do OCR | Amostra aprovada; OCR integral em execução (28/12/2026) |
 | 2 | Gerenciamento privado dos documentos | Implementado (3ea5782); OCR integral em execução |
 | 3 | Chunking e indexação FTS5 | Implementado (29a3eba); validação no livro pendente do OCR |
 | 4 | Recuperação e avaliação | Implementado (dd19510); avaliação no livro pendente do OCR |
 | 5 | Modo consulta | API e CLI implementadas (876e4b1); interface na etapa 8 |
 | 6 | Integração Ollama | Pendente |
 | 7 | RAG e referências | Pendente |
-| 8 | Interface gráfica | Pendente |
-| 9 | Integração educacional e diagnósticos | Pendente |
+| 8 | Interface gráfica | Consulta e base de conhecimento (e260dc4); modo assistente pendente |
+| 9 | Integração educacional e diagnósticos | Recomendações determinísticas (d98c621); “Explicar com Atlas” pendente |
 | 10 | Testes, documentação e auditoria | Pendente |
 
 ## Ambiente verificado (28/12/2026, após intervenção da desenvolvedora)
@@ -151,8 +151,19 @@ Estimativa do OCR integral (~655 páginas, excluindo as vazias confirmadas):
   remove|sync|check|search|evaluate`.
 - Testes: 467 Python, 47 Node.
 
+## Observações do OCR em andamento
+
+- Sumário (páginas físicas 19–24): o OCR perde o alinhamento das colunas em
+  parte das páginas (números de seção separados de títulos e páginas). O
+  sumário extraído cobre apenas parte das seções; a avaliação usa os títulos
+  numerados do corpo do livro como referência principal.
+- Contagens nas páginas 1–226 (capítulos 1–3): termos da tradução presentes,
+  por exemplo “apresentação de três vias” (16), “janela de congestionamento”
+  (21), “partida lenta” (26), “repetição seletiva” (5), “vazão” (103).
+
 ## Próximo passo
 
-1. Terminado o OCR: `netatlas knowledge status <id>`, relatório de páginas,
-   verificação dos temas pedidos, `knowledge evaluate <id>`, ajustes.
+1. Terminado o OCR: `netatlas knowledge process <id>` (indexação com o código
+   atual), relatório de páginas, verificação dos temas pedidos e
+   `knowledge evaluate <id>`.
 2. Só depois: etapa 6 (Ollama).
