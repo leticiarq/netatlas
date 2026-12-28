@@ -18,6 +18,7 @@ from netatlas.atlas.cli import location
 from netatlas.atlas.documents import KnowledgeError
 from netatlas.atlas.retrieval import QueryError, SearchFilters, search
 from netatlas.atlas.service import AtlasService, AtlasUnavailable, Busy
+from netatlas.atlas.tools import recommend
 
 DocumentId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 HexId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
@@ -217,7 +218,11 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
         except QueryError as exc:
             raise HTTPException(422, str(exc)) from None
         return Result(
-            data={"mode": "consulta", "results": [public_hit(h) for h in hits]}
+            data={
+                "mode": "consulta",
+                "results": [public_hit(h) for h in hits],
+                "recommendations": recommend(body.question),
+            }
         )
 
     return router

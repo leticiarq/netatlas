@@ -65,6 +65,8 @@ def test_query_mode_returns_locations_and_short_excerpts_not_text(client, settin
     assert "text" not in first
     assert sum(len(s["text"]) for s in first["excerpt"]) <= 300
     assert str(settings.knowledge_path) not in response.text
+    tools = data["recommendations"]["tools"]
+    assert tools[0]["route"] == "#devices"
 
 
 @pytest.mark.parametrize(
