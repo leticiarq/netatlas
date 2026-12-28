@@ -723,3 +723,54 @@ test("every lab, protocol, help page and article renders without runtime errors"
   }
   expect(errors).toEqual([]);
 });
+
+test("Atlas query mode searches the local base and manages it without AI", async ({
+  page,
+}) => {
+  await connect(page);
+  await navigate(page, "atlas");
+  await expect(page).toHaveTitle("NetAtlas · Atlas");
+  await expect(page.getByText(/não gera texto com IA/)).toBeVisible();
+  await accessible(page);
+  const question = page.getByLabel("Pergunta ou termo");
+  const submit = page.getByRole("button", { name: "Pesquisar", exact: true });
+
+  // Untrusted input is sent as data and rendered as text.
+  await question.fill('"<img src=x onerror=alert(1)>" OR *');
+  await submit.click();
+  await expect(page.getByRole("status").last()).toBeVisible();
+  await expect(page.locator("img[src=x]")).toHaveCount(0);
+
+  await question.fill("Como funciona o ARP?");
+  await submit.click();
+  await expect(page.getByText(/trecho\(s\) encontrado\(s\)/)).toBeVisible();
+  const first = page.locator(".atlas-result").first();
+  await expect(first.locator("mark").first()).toBeVisible();
+  const recommendations = page.getByRole("region", { name: "Para continuar" });
+  await expect(
+    recommendations.getByRole("link", { name: "Dispositivos" }),
+  ).toHaveAttribute("href", "#devices");
+  await expect(page.getByText(/O Atlas não executa ferramentas/)).toBeVisible();
+  await accessible(page);
+  await first.getByRole("link", { name: "Abrir no NetAtlas" }).click();
+  await expect(page).not.toHaveURL(/#atlas/);
+
+  await page.goto(`${origin}/ui/#atlas/knowledge`);
+  await expect(
+    page.getByText("Conteúdos do NetAtlas", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Nenhum livro importado/)).toBeVisible();
+  await page.getByRole("button", { name: "Verificar integridade" }).click();
+  await expect(page.getByText(/Índice íntegro/)).toBeVisible();
+  await page.getByRole("button", { name: "Limpar índice" }).click();
+  const confirmation = page.getByRole("group", { name: "Confirmação" });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Cancelar" }).click();
+  await expect(confirmation).toHaveCount(0);
+  await page.getByLabel("Mostrar conteúdos do NetAtlas").check();
+  await expect(
+    page.getByText(/^NetAtlas · netatlas-artigo/).first(),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remover" })).toHaveCount(0);
+  await accessible(page);
+});

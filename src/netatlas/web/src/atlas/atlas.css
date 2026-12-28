@@ -1,0 +1,122 @@
+/* Atlas: uses the NetAtlas tokens only (see styles.css :root). */
+.segmented [aria-current="page"] {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+.atlas-consult-form fieldset {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.atlas-consult-form button {
+  justify-self: start;
+}
+.atlas-question input {
+  width: 100%;
+}
+.atlas-results {
+  margin-top: 20px;
+}
+.atlas-result-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.atlas-result {
+  padding: 14px 16px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+.atlas-location {
+  display: grid;
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.atlas-location span:first-child {
+  font-weight: 600;
+  color: var(--text);
+}
+.atlas-excerpt {
+  margin: 0 0 8px;
+}
+.atlas-excerpt mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.atlas-flags {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.atlas-recommendations {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--divider);
+}
+.atlas-recommendations h3 {
+  margin: 0 0 8px;
+}
+.atlas-recommendations h4 {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.atlas-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+.atlas-facts div {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+.atlas-facts dt {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.atlas-facts dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.atlas-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.atlas-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+}
+.atlas-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.atlas-toggle {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.atlas-muted {
+  font-size: 13px;
+  color: var(--text-muted);
+}
