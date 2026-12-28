@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 from netatlas.atlas.extract import is_debris_line
 
@@ -25,7 +27,8 @@ _HEADER_MARK = re.compile(r"[•·∙*«»■+]")
 _LONE_NUMBER = re.compile(r"^\W*\d{1,4}\W*$")
 _CAPTION = re.compile(r"^(FIGURA|TABELA|QUADRO)\s?\d{1,2}\.\d{1,2}", re.I)
 _HEADING = re.compile(r"^(\d{1,2})\.(\d{1,2})(?:\.(\d{1,2}))?\.?\s+([A-ZÀ-Ý].{2,118})$")
-_TOC_TAIL = re.compile(r"\s\d{1,4}$")
+# A trailing page number marks a TOC line; a year ("a década de 1990") does not.
+_TOC_TAIL = re.compile(r"\s(?!(?:19|20)\d\d$)\d{1,4}$")
 _CHAPTER_TOC = re.compile(r"^Cap[ií]tulo\s+(\d{1,2})\s+(.+?)\s+\d{1,4}$")
 _SENTENCE = re.compile(r"(?<=[.!?:;])\s+(?=[A-ZÀ-Ý0-9“\"(])")
 _MATH = re.compile(r"[=≤≥≈×÷∑∏√∞±]")
@@ -320,8 +323,11 @@ def chunk_pages(
     chapters: dict[int, str] = {}
     candidates: list[_Heading] = []
     positions: list[tuple[int, int]] = []
+    toc_pages: set[int] = set()
     for p_index, (_, lines) in enumerate(page_lines):
         numbered = sum(1 for line in lines if _HEADING.match(line))
+        if numbered >= TOC_HEADINGS:
+            toc_pages.add(p_index)
         for l_index, line in enumerate(lines):
             toc = _CHAPTER_TOC.match(line)
             if toc:
@@ -331,6 +337,14 @@ def chunk_pages(
                 candidates.append(heading)
                 positions.append((p_index, l_index))
     accepted = {positions[i]: candidates[i] for i in _consistent_headings(candidates)}
+    continued = _join_wrapped_titles(page_lines, accepted)
+    # Chapter titles: the body's running headers first, the TOC fills gaps.
+    casing = _casing(every_line)
+    chapters = chapters | _running_titles(page_lines, accepted, casing)
+    for heading in accepted.values():
+        letters = [c for c in heading.title if c.isalpha()]
+        if letters and sum(c.isupper() for c in letters) / len(letters) > 0.8:
+            heading.title = _sentence_case(heading.title, casing)
 
     builder = _Builder(target, maximum, overlap)
     builder.printed = {p.number: (p.printed, p.printed_source) for p in pages}
@@ -360,13 +374,26 @@ def chunk_pages(
             pending, pending_flags, pending_debris = [], set(), 0
 
     previous_number = None
+    # Index, TOC and bibliography are kept but flagged: they list terms and
+    # citations without explaining them, so retrieval leaves them out.
+    region_flags: set[str] = set()
     for p_index, (page, lines) in enumerate(page_lines):
         ocr_flag = {"ocr"} if page.method == "ocr" else set()
         label = _back_matter(page.text)
+        opening = _opening_chapter(lines, chapters, builder.context.get("chapter"))
         if label:
             emit()
             builder.flush(keep_overlap=False)
             builder.context = {"chapter_title": label}
+            region_flags = {_REGION_FLAGS[label]} if label in _REGION_FLAGS else set()
+        elif opening:
+            emit()
+            builder.flush(keep_overlap=False)
+            builder.context = {"chapter": opening, "chapter_title": chapters[opening]}
+            region_flags = set()
+        page_flags = ocr_flag | region_flags
+        if p_index in toc_pages:
+            page_flags = page_flags | {"navigation"}
         continues = (
             previous_number == page.number - 1
             and pending
@@ -381,11 +408,24 @@ def chunk_pages(
             if not line:
                 emit()
                 continue
+            closing = _CLOSING.get(_fold(line)) if line.isupper() else None
+            if closing:
+                emit()
+                builder.flush(keep_overlap=False)
+                kept = {k: builder.context.get(k) for k in ("chapter", "chapter_title")}
+                builder.context = kept | {"section_title": closing[0]}
+                region_flags = {closing[1]}
+                page_flags = ocr_flag | region_flags
+            if (p_index, l_index) in continued:
+                continue  # already part of the heading above
             heading = accepted.get((p_index, l_index))
             if heading:
                 emit()
                 builder.flush(keep_overlap=False)
                 _enter(builder, heading, chapters)
+                region_flags = set()
+                if (p_index, l_index + 1) in continued:
+                    line = f"{line} {lines[l_index + 1]}"
                 builder.add(_Sentence(line, page.number, paragraph_id, set(ocr_flag)))
                 paragraph_id += 1
                 continue
@@ -398,7 +438,7 @@ def chunk_pages(
                 pending_page = page.number
             last_page = page.number
             pending.append(line)
-            pending_flags |= ocr_flag
+            pending_flags |= page_flags
             if _CAPTION.match(line):
                 pending_flags.add(
                     "table" if line.upper().startswith("TABELA") else "figure"
@@ -408,6 +448,190 @@ def chunk_pages(
     emit()
     builder.flush(keep_overlap=False)
     return builder.chunks
+
+
+_UPPER_WORD = re.compile(r"^[A-ZÀ-Ý]+[:,]?$")
+
+
+def _header_title(line: str) -> str | None:
+    """Longest run of upper-case words in a running header ("A CAMADA DE REDE")."""
+    runs, current = [], []
+    for token in line.split():
+        if _UPPER_WORD.match(token):
+            current.append(token)
+        else:
+            runs.append(current)
+            current = []
+    runs.append(current)
+    best = max(runs, key=lambda run: sum(len(t) for t in run))
+    return " ".join(best) if len(best) >= 2 else None
+
+
+def _running_titles(
+    page_lines: list[tuple[Page, list[str]]],
+    accepted: dict[tuple[int, int], _Heading],
+    casing: dict[str, str],
+) -> dict[int, str]:
+    """Chapter titles read from running headers, corroborated by two pages.
+
+    Runs seen in three or more chapters are the book title, never a chapter's.
+    Case comes from how each word is usually written in the body text.
+    """
+    by_chapter: dict[int, Counter[str]] = {}
+    chapters_of: dict[str, set[int]] = {}
+    chapter = None
+    for p_index, (page, _) in enumerate(page_lines):
+        if _back_matter(page.text):
+            chapter = None
+        if chapter is None:
+            first = [h for (pi, _), h in sorted(accepted.items()) if pi == p_index]
+            chapter = first[0].key[0] if first else None
+        if chapter is not None:
+            seen = 0
+            for raw in page.text.splitlines():
+                line = _clean_line(raw)
+                if not line:
+                    continue
+                seen += 1
+                if seen > 3:
+                    break
+                title = _is_running_header(line) and _header_title(line)
+                if title:
+                    by_chapter.setdefault(chapter, Counter())[title] += 1
+                    chapters_of.setdefault(title, set()).add(chapter)
+        headings = [h for (pi, _), h in accepted.items() if pi == p_index]
+        if headings:
+            chapter = max(headings, key=lambda h: h.key).key[0]
+    book = {t for t, chs in chapters_of.items() if len(chs) >= 3}
+    book |= {t for t in chapters_of for b in book if b.startswith(t)}
+    titles = {}
+    for number, counts in by_chapter.items():
+        ranked = [(n, t) for t, n in counts.most_common() if t not in book and n >= 2]
+        if ranked:
+            titles[number] = _sentence_case(ranked[0][1], casing)
+    return titles
+
+
+def _upper_share(text: str) -> float:
+    letters = [c for c in text if c.isalpha()]
+    return sum(c.isupper() for c in letters) / len(letters) if letters else 0.0
+
+
+def _join_wrapped_titles(
+    page_lines: list[tuple[Page, list[str]]],
+    accepted: dict[tuple[int, int], _Heading],
+) -> set[tuple[int, int]]:
+    """Append the next line to capitalized headings that wrap onto it.
+
+    Returns the positions of the lines consumed this way.
+    """
+    consumed = set()
+    for (p_index, l_index), heading in accepted.items():
+        lines = page_lines[p_index][1]
+        if l_index + 1 >= len(lines) or _upper_share(heading.title) < 0.8:
+            continue
+        following = lines[l_index + 1]
+        if (
+            following
+            and len(following) <= 70
+            and sum(c.isalpha() for c in following) >= 3
+            and _upper_share(following) >= 0.8
+            and not re.search(r"\d", following)
+            and not _CAPTION.match(following)
+        ):
+            heading.title = f"{heading.title} {following}"
+            consumed.add((p_index, l_index + 1))
+    return consumed
+
+
+def _casing(lines: list[str]) -> dict[str, str]:
+    """Most frequent written form of each word in running text.
+
+    Lines mostly in capitals (headers, titles) and words that open a line or
+    a sentence are skipped, so acronyms keep their capitals ("TCP") and
+    ordinary words their lower case.
+    """
+    forms: Counter[str] = Counter()
+    for line in lines:
+        letters = [c for c in line if c.isalpha()]
+        if not letters or sum(c.isupper() for c in letters) / len(letters) > 0.5:
+            continue
+        tokens = line.split()
+        for previous, token in zip(["."] + tokens, tokens, strict=False):
+            if previous[-1] in ".!?:":
+                continue  # first word of a line or sentence: capitalized anyway
+            word = token.strip(".,;:!?()[]\"'«»“”")
+            for part in word.split("-"):  # "Voice-over-IP" teaches "IP" too
+                if part.isalpha():
+                    forms[part] += 1
+    best: dict[str, str] = {}
+    for word, _ in forms.most_common():
+        best.setdefault(word.lower(), word)
+    return best
+
+
+def _sentence_case(title: str, casing: dict[str, str]) -> str:
+    words = []
+    for token in title.split():
+        lead, core, trail = re.fullmatch(r"(\W*)(.*?)(\W*)", token).groups()
+        if re.search(r"\d", core):
+            words.append(token)  # "ASN.1", "802.11": kept as printed
+            continue
+        parts = [casing.get(part.lower(), part.lower()) for part in core.split("-")]
+        words.append(lead + "-".join(parts) + trail)
+    first = words[0]
+    return " ".join([first[:1].upper() + first[1:], *words[1:]])
+
+
+# End-of-chapter blocks (a line on its own): label shown, flag for ranking.
+_CLOSING = {
+    "exercicios": ("Exercícios", "exercise"),
+    "exercicios de fixacao e perguntas": ("Exercícios", "exercise"),
+    "problemas": ("Problemas", "exercise"),
+    "tarefas de programacao": ("Tarefas de programação", "exercise"),
+    "tarefas de programacao de sockets": ("Tarefas de programação", "exercise"),
+    "wireshark lab": ("Wireshark Lab", "exercise"),
+    "entrevista": ("Entrevista", "interview"),
+}
+_REGION_FLAGS = {
+    "Sumário": "navigation",
+    "Índice": "navigation",
+    "Referências": "bibliography",
+    "Bibliografia": "bibliography",
+}
+
+
+def _fold(text: str) -> str:
+    plain = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in plain if not unicodedata.combining(c)).lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+
+
+def _opening_chapter(
+    lines: list[str], chapters: dict[int, str], current: int | None
+) -> int | None:
+    """Number of the chapter whose title (in capitals) opens this page.
+
+    Only the chapter after the current one is considered, and the title must
+    match ignoring case, accents and line breaks, with a small tolerance.
+    """
+    expected = (current or 0) + 1
+    title = chapters.get(expected)
+    if not title:
+        return None
+    words: list[str] = []
+    for line in [line for line in lines if line][:6]:
+        letters = [c for c in line if c.isalpha()]
+        if len(letters) <= 2 and not words:
+            continue  # chapter number or stray mark above the title
+        if not letters or sum(c.isupper() for c in letters) / len(letters) < 0.7:
+            break
+        words.append(line)
+    if not words:
+        return None
+    # Small OCR errors ("BEDES MULTIMÍDIA") are tolerated, nothing more.
+    similarity = SequenceMatcher(None, _fold(" ".join(words)), _fold(title)).ratio()
+    return expected if similarity >= 0.85 else None
 
 
 def _back_matter(text: str) -> str | None:

@@ -211,3 +211,167 @@ def test_back_matter_resets_the_section_context():
     index = [c for c in chunks if c.page_start == 641][0]
     assert index.section is None and index.chapter is None
     assert index.chapter_title == "Índice"
+
+
+def test_chapter_title_comes_from_the_running_header_of_the_body():
+    body = PARA * 2
+    pages = [
+        page(247, "4.1 Introdução\n\n" + body),
+        page(248, "A CAMADA DE REDE + 226\n\n" + body + "a Internet usa IP."),
+        page(249, "228 * REDES DE COMPUTADORES E 4 INTERNET\n\n" + body),
+        page(250, "A CAMADA DE REDE -» 228\n\n4.2 Redes de datagramas\n\n" + body),
+        page(251, "5.1 Introdução à camada de enlace\n\n" + body),
+        page(252, "CAMADA DE ENLACE: ENLACES E REDES LOCAIS + 3 p 4\n\n" + body),
+        page(253, "REDES DE COMPUTADORES E A INTERNET * 230\n\n" + body),
+        page(254, "6.1 Introdução\n\nREDES DE COMPUTADORES E 4 INTERNET 9\n" + body),
+        page(255, "REDES DE COMPUTADORES E A INTERNET 231\n\n" + body),
+    ]
+    chunks = chunk_pages(pages)
+    titles = {c.chapter: c.chapter_title for c in chunks}
+    assert titles[4] == "A camada de rede"
+    # Seen on one page only: not corroborated, so no title is invented.
+    assert titles[5] is None
+    # The book title repeats in every chapter and is never a chapter title.
+    assert titles[6] is None
+
+
+def test_body_title_wins_and_toc_only_fills_gaps():
+    body = PARA * 2
+    pages = [
+        page(
+            20, "Capítulo 3 Camada de transporte 135\nCapítulo 4 A camada de rede 225\n"
+        ),
+        page(30, "3.1 Introdução\n\n" + body),
+        page(31, "CAMADA DE TRANSPORTE + 141\n\n" + body + " TCP e UDP."),
+        page(32, "CAMADA DE TRANSPORTE + 143\n\n" + body),
+        page(40, "4.1 Introdução\n\n" + body),
+    ]
+    titles = {c.chapter: c.chapter_title for c in chunk_pages(pages)}
+    assert titles[3] == "Camada de transporte"
+    assert titles[4] == "A camada de rede"
+
+
+def test_heading_ending_with_a_year_is_not_a_toc_line():
+    text = "1.7.4 A explosão da Internet: a década de 1990\n\n" + PARA * 2
+    chunks = chunk_pages([page(71, text)])
+    assert chunks[0].subsection == "1.7.4"
+    assert chunks[0].subsection_title == "A explosão da Internet: a década de 1990"
+
+
+def test_index_toc_and_bibliography_are_flagged_as_non_explanatory():
+    chunks = chunk_pages(
+        [
+            page(30, "3.1 Introdução\n\n" + PARA),
+            page(
+                625, "REFERÊNCIAS\nRFC 793. POSTEL, J. Transmission Control Protocol.\n"
+            ),
+            page(641, "ÍNDICE + 51\nTCP, 165-210\nUDP, 145\n"),
+        ]
+    )
+    flags = {c.page_start: c.flags for c in chunks}
+    assert "navigation" not in flags[30] and "bibliography" not in flags[30]
+    assert "bibliography" in flags[625]
+    assert "navigation" in flags[641]
+
+
+def test_chapter_opening_page_starts_the_new_chapter_before_its_first_section():
+    body = PARA * 2
+    pages = [
+        page(570, "8.10 Resumo\n\n" + body),
+        page(571, "SEGURANÇA EM REDES + 547\n\n" + body),
+        page(572, "SEGURANÇA EM REDES + 549\n\n" + body),
+        page(
+            579,
+            "GERENCIAMENTO\nDE REDE\nNeste capítulo, examinaremos a arquitetura.\n"
+            + body,
+        ),
+        page(580, "9.1 O que é gerenciamento de rede?\n\n" + body),
+        page(581, "GERENCIAMENTO DE REDE + 557\n\n" + body),
+        page(583, "GERENCIAMENTO DE REDE + 559\n\n" + body),
+    ]
+    chunks = chunk_pages(pages)
+    opening = [c for c in chunks if c.page_start == 579][0]
+    assert opening.chapter == 9 and opening.chapter_title == "Gerenciamento de rede"
+    assert opening.section is None
+    assert [c for c in chunks if c.page_start == 570][0].section == "8.10"
+
+
+def test_chapter_opening_tolerates_small_ocr_errors_but_not_other_titles():
+    body = PARA * 2
+    pages = [
+        page(450, "6.9 Resumo\n\n" + body),
+        page(451, "REDES SEM FIO + 427\n\n" + body),
+        page(452, "REDES SEM FIO + 429\n\n" + body),
+        page(457, "BEDES\nMULTIMÍDIA\nPessoas assistem vídeos pela Internet.\n" + body),
+        page(458, "7.1 Aplicações\n\n" + body),
+        page(459, "REDES MULTIMÍDIA + 435\n\n" + body),
+        page(461, "REDES MULTIMÍDIA + 437\n\n" + body),
+        page(470, "L\no\nSEGURANÇA EM REDES\nDE COMPUTADORE\nTexto inicial.\n" + body),
+    ]
+    chunks = chunk_pages(pages)
+    assert [c for c in chunks if c.page_start == 457][0].chapter == 7
+    # Not the expected chapter 8 title (unknown here): no chapter is invented.
+    assert [c for c in chunks if "Texto inicial" in c.text][0].chapter == 7
+    assert {c.chapter for c in chunks} == {6, 7}
+
+
+def test_end_of_chapter_exercises_and_interviews_are_labeled_and_flagged():
+    body = PARA * 2
+    pages = [
+        page(73, "1.8 RESUMO\n\n" + body),
+        page(
+            74,
+            "EXERCÍCIOS\nR1. Qual a diferença entre hospedeiro e sistema final?\n",
+        ),
+        page(
+            76,
+            "PROBLEMAS\nP1. Projete e descreva um protocolo de nível de aplicação.\n",
+        ),
+        page(
+            84, "ENTREVISTA\nLeonard Kleinrock é professor de ciência da computação.\n"
+        ),
+        page(86, "2.1 PRINCÍPIOS DE APLICAÇÕES DE REDE\n\n" + body),
+    ]
+    chunks = chunk_pages(pages)
+    by_page = {c.page_start: c for c in chunks}
+    assert by_page[74].section is None and by_page[74].chapter == 1
+    assert by_page[74].section_title == "Exercícios" and "exercise" in by_page[74].flags
+    assert by_page[76].section_title == "Problemas" and "exercise" in by_page[76].flags
+    assert "interview" in by_page[84].flags
+    assert "exercise" not in by_page[86].flags and by_page[86].section == "2.1"
+
+
+def test_upper_case_section_titles_use_the_body_casing():
+    text = (
+        "3.5 TRANSPORTE ORIENTADO PARA CONEXÃO: TCP\n\n"
+        + PARA * 2
+        + "O TCP da Internet é orientado para conexão.\n"
+    )
+    chunks = chunk_pages([page(193, text)])
+    assert chunks[0].section_title == "Transporte orientado para conexão: TCP"
+    text = "4.4 O PROTOCOLO DA INTERNET (IP): REPASSE\n\nA Internet usa o IP.\n" * 3
+    chunks = chunk_pages([page(269, text)])
+    assert chunks[0].section_title == "O protocolo da Internet (IP): repasse"
+
+
+def test_upper_case_heading_continued_on_the_next_line_is_joined():
+    text = (
+        "5.5 VIRTUALIZAÇÃO DE ENLACE: UMA REDE COMO CAMADA DE\n"
+        "ENLACE\n"
+        "Esta seção sintética fala de enlaces simulados em testes, e então\n"
+        + PARA * 2
+        + "Voice-over-IP usa a Internet.\n"
+    )
+    chunks = chunk_pages([page(383, text)])
+    assert chunks[0].section_title == (
+        "Virtualização de enlace: uma rede como camada de enlace"
+    )
+    assert not chunks[0].text.startswith(
+        "5.5 VIRTUALIZAÇÃO DE ENLACE: UMA REDE COMO CAMADA DE ENLACE ENLACE"
+    )
+    title = chunk_pages(
+        [page(476, "7.3 VOICE-OVER-IP\n\n" + PARA + "O Voice-over-IP é usado.\n")]
+    )
+    assert title[0].section_title == "Voice-over-IP"
+    asn = chunk_pages([page(596, "9.4 ASN.1\n\n" + PARA)])
+    assert asn[0].section_title == "ASN.1"
