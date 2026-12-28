@@ -200,6 +200,7 @@ class OllamaClient:
             if isinstance(getattr(exc, "reason", None), TimeoutError):
                 raise TimeoutError("tempo limite do modelo esgotado") from exc
             raise ModelUnavailable("Ollama local não está respondendo") from exc
+        finished = False
         with response:
             for raw in response:
                 if cancel is not None and cancel.is_set():
@@ -225,8 +226,13 @@ class OllamaClient:
                     if seconds > 0:
                         usage.tokens_per_second = usage.answer_tokens / seconds
                     usage.stop_reason = data.get("done_reason")
+                    finished = True
                     break
         usage.total_seconds = time.monotonic() - started
+        if not finished:
+            # The model process died mid-answer (seen with the kernel OOM
+            # killer): never present a cut answer as complete.
+            raise ModelUnavailable("a geração foi interrompida pelo servidor do modelo")
 
     def complete(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         return "".join(self.chat(messages, **kwargs))

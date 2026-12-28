@@ -204,3 +204,10 @@ def test_proxy_variables_are_ignored(monkeypatch):
     with pytest.raises(Stop):
         llm._open(llm.urllib.request.Request("http://127.0.0.1:11434/"), 0.5)
     assert any(getattr(h, "proxies", None) == {} for h in handlers)
+
+
+def test_stream_that_ends_without_done_is_not_a_complete_answer():
+    body = json.dumps({"message": {"content": "metade"}, "done": False}).encode()
+    fake = Recorder({"/api/chat": body})
+    with pytest.raises(ModelUnavailable, match="interrompida"):
+        list(OllamaClient(opener=fake).chat([{"role": "user", "content": "oi"}]))

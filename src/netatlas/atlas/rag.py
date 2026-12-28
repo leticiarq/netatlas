@@ -45,8 +45,8 @@ SYSTEM_PROMPT = """Você é Atlas, o assistente especializado em Redes de Comput
 Sua função é ensinar conceitos de redes, explicar protocolos, orientar experimentos, auxiliar na interpretação de diagnósticos e explicar como utilizar as ferramentas da plataforma.
 
 Utilize prioritariamente as fontes fornecidas, especialmente o livro de James Kurose e Keith Ross (6ª edição, 2013).
-Produza explicações originais em português brasileiro. Para conceitos, organize em parágrafos curtos: definição, como funciona, um exemplo e a relação com outros conceitos. Para perguntas simples ou pedidos de resumo, seja breve.
-Não reproduza partes extensas de livros.
+Produza explicações originais em português brasileiro, com suas próprias palavras, em até cerca de 250 palavras. Para conceitos, organize em parágrafos curtos: definição, como funciona, um exemplo e a relação com outros conceitos. Para perguntas simples ou pedidos de resumo, seja breve.
+Não copie frases das fontes nem reproduza partes de livros.
 
 Regras de fontes:
 - Cite as fontes usando somente os identificadores fornecidos, exatamente assim: [fonte-01].
@@ -267,8 +267,8 @@ def build_messages(
         parts.append(
             "Responda em português brasileiro. Depois de cada informação tirada "
             "das fontes, escreva o identificador entre colchetes, por exemplo "
-            "[fonte-01]. Cite só as fontes que usou. Não escreva páginas nem "
-            "capítulos."
+            "[fonte-01]. Cite só as fontes que usou. Explique com suas palavras, "
+            "sem copiar frases das fontes. Não escreva páginas nem capítulos."
         )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -344,6 +344,9 @@ def validate_answer(text: str, sources: list[Hit]) -> Checked:
     text, repeated = _collapse_repetition(text)
     if repeated:
         warnings.append("frases repetidas pelo modelo foram removidas")
+    text, copied = omit_copied_passages(text, sources)
+    if copied:
+        warnings.append("trecho copiado literalmente do livro foi omitido")
     text, unsupported_cites = _drop_unsupported(text, sources)
     if unsupported_cites:
         warnings.append("citação sem correspondência no trecho citado removida")
@@ -424,19 +427,73 @@ def _drop_unsupported(text: str, sources: list[Hit]) -> tuple[str, int]:
         match = _MARK.fullmatch(piece)
         if not match:
             out.append(piece)
-            # The claim is the text since the previous sentence boundary,
-            # or the previous sentence when the citation stands alone.
-            parts = [p for p in _SENTENCE_END.split(piece) if p.strip()]
-            if parts:
-                claim = parts[-1] if piece.strip() else claim
+            # The claim is the paragraph the citation closes: the text since
+            # the previous blank line (or the previous paragraph when the
+            # citation stands on its own line), at most 600 characters.
+            paragraphs = [p for p in re.split(r"\n\s*\n", piece) if p.strip()]
+            if paragraphs and piece.strip():
+                claim = paragraphs[-1][-600:]
             continue
         words = _content_words(claim)
         if len(words & vocab.get(int(match.group(1)), set())) >= MIN_SHARED_WORDS:
             out.append(piece)
         else:
             removed += 1
-    cleaned = re.sub(r"[ \t]+([.,;:])", r"\1", "".join(out))
+    cleaned = re.sub(r"\(\s*\)|\[\s*\]", "", "".join(out))
+    cleaned = re.sub(r"[ \t]+([.,;:])", r"\1", cleaned)
     return re.sub(r"[ \t]{2,}", " ", cleaned), removed
+
+
+COPY_WORDS = 20  # consecutive words shared with a book passage
+
+
+def _word_spans(text: str) -> list[tuple[str, int, int]]:
+    out = []
+    for match in re.finditer(r"\w+", text):
+        word = unicodedata.normalize("NFKD", match.group().lower())
+        word = "".join(c for c in word if not unicodedata.combining(c))
+        out.append((word, match.start(), match.end()))
+    return out
+
+
+def omit_copied_passages(text: str, sources: list[Hit]) -> tuple[str, int]:
+    """Replace runs of COPY_WORDS+ words copied from a book passage.
+
+    Applies to imported books only; NetAtlas content belongs to the project.
+    """
+    grams: dict[tuple[str, ...], int] = {}
+    for n, hit in enumerate(sources, 1):
+        if hit.origin != "import":
+            continue
+        words = [w for w, _, _ in _word_spans(hit.text)]
+        for i in range(len(words) - COPY_WORDS + 1):
+            grams.setdefault(tuple(words[i : i + COPY_WORDS]), n)
+    if not grams:
+        return text, 0
+    spans = _word_spans(text)
+    words = [w for w, _, _ in spans]
+    covered: list[tuple[int, int, int]] = []  # (first word, last word, source)
+    i = 0
+    while i <= len(words) - COPY_WORDS:
+        source = grams.get(tuple(words[i : i + COPY_WORDS]))
+        if source is None:
+            i += 1
+            continue
+        end = i + COPY_WORDS - 1
+        while (
+            end + 1 < len(words)
+            and tuple(words[end + 2 - COPY_WORDS : end + 2]) in grams
+        ):
+            end += 1
+        covered.append((i, end, source))
+        i = end + 1
+    for first, last, source in reversed(covered):
+        start, stop = spans[first][1], spans[last][2]
+        note = f"[trecho do livro omitido; consulte a fonte-{source:02d}]"
+        text = text[:start] + note + text[stop:]
+    # The note names the source without brackets around "fonte-NN" so it is
+    # not taken for a citation; keep it readable.
+    return text.replace("consulte a fonte-", "consulte a fonte "), len(covered)
 
 
 def reference(index: int, hit: Hit) -> dict[str, Any]:

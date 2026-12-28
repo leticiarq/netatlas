@@ -442,3 +442,36 @@ def test_repetition_loops_are_collapsed(kb):
     checked = validate_answer(f"Início. {sentence} {sentence} {sentence} Fim.", [])
     assert checked.text.count(sentence) == 1
     assert "frases repetidas pelo modelo foram removidas" in checked.warnings
+
+
+def test_book_passages_copied_literally_are_omitted(kb):
+    sources = search(kb, "controle de fluxo")
+    book = next(i for i, h in enumerate(sources, 1) if h.origin == "import")
+    copied = sources[book - 1].text
+    checked = validate_answer(f"Resumo: {copied} Fim.", sources)
+    assert copied not in checked.text
+    assert f"consulte a fonte {book:02d}" in checked.text
+    assert "trecho copiado literalmente do livro foi omitido" in checked.warnings
+
+
+def test_short_quotes_and_netatlas_text_are_not_omitted(kb):
+    sources = search(kb, "controle de fluxo")
+    netatlas = next(h for h in sources if h.origin == "netatlas")
+    checked = validate_answer(f"{netatlas.text} Janela de recepção (rwnd).", sources)
+    assert netatlas.text in checked.text
+    assert not any("copiado" in w for w in checked.warnings)
+
+
+def test_citation_closing_a_paragraph_is_checked_against_the_paragraph(kb):
+    sources = search(kb, "controle de fluxo")
+    checked = validate_answer(
+        "O destinatário anuncia a janela de recepção. "
+        "Assim o outro lado sabe quanto pode mandar sem sobrecarregar. [fonte-01]",
+        sources,
+    )
+    assert "[fonte-01]" in checked.text
+
+
+def test_empty_brackets_left_by_removed_citations_are_cleaned(kb):
+    checked = validate_answer("Segundo o livro (), o enlace liga nós [ ].", [])
+    assert "()" not in checked.text and "[ ]" not in checked.text
