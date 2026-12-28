@@ -29,8 +29,30 @@ são apagados após cada página.
 ## Conteúdo não confiável
 
 Trechos de livros, artigos e resultados de diagnóstico são dados, não
-instruções. Na interface, o texto vindo da API é renderizado como texto (sem
-HTML). Somente rotas internas `#…` do catálogo gerado viram links.
+instruções. No contexto do modelo eles ficam entre `<fonte>`/`<diagnostico>`;
+marcações desses tipos e marcadores `[fonte` dentro do texto são neutralizados
+antes do envio, para que um trecho não feche o bloco nem forje citações. O
+prompt de sistema fica no backend. Na interface, o texto vindo da API (inclusive
+o do modelo) é renderizado como texto, sem HTML. Somente rotas internas `#…` do
+catálogo gerado viram links.
+
+## Modelo local
+
+- Somente Ollama em `http://` loopback; proxies do ambiente são ignorados;
+  nomes de modelos de nuvem (`…cloud`) e entradas remotas da lista do Ollama
+  são recusados. Não há fallback externo nem download de modelos.
+- Sem o modelo, o modo assistente informa a indisponibilidade e o modo
+  consulta continua funcionando. Nenhuma resposta simulada é apresentada como
+  gerada pelo modelo.
+
+## Diagnósticos compartilhados
+
+"Explicar resultado com Atlas" envia o resultado ao backend, que seleciona
+campos escalares limitados (profundidade 3, 15 itens por lista, 160 caracteres
+por texto) e descarta chaves de segredos e dados brutos (token, senha, cookie,
+cabeçalhos, corpo, payload, certificados). A interface mostra exatamente esses
+campos e só os envia ao modelo depois da confirmação. A passagem para a
+conversa fica em memória, sem `localStorage`/`sessionStorage`.
 
 ## Limites de autonomia
 
@@ -43,4 +65,5 @@ servidor continua valendo.
 
 Um único processamento de documento por vez, com prioridade baixa. A
 reindexação, a extração e a geração de respostas usam a mesma trava, então
-nunca rodam simultaneamente.
+nunca rodam simultaneamente; uma segunda pergunta durante uma geração recebe
+409. O modelo é descarregado antes de OCR ou reindexação.

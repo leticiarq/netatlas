@@ -99,7 +99,9 @@ HISTORY_CHARS = 300
 
 
 # -- 1. Is the lexical result good enough? ---------------------------------
-def assess(hits: list[Hit], concepts: list[list[str]]) -> list[str]:
+def assess(
+    hits: list[Hit], concepts: list[list[str]], *, alternatives: bool = False
+) -> list[str]:
     """Reasons why the lexical results are insufficient (empty list: sufficient).
 
     Fixed rules, not tuned per question:
@@ -112,7 +114,8 @@ def assess(hits: list[Hit], concepts: list[list[str]]) -> list[str]:
     if not hits:
         return ["nenhum trecho encontrado"]
     reasons = []
-    if len(concepts) > 1 and max(h.coverage for h in hits) < 1.0:
+    # Rewrite terms are alternatives, not a conjunction: rule 2 does not apply.
+    if not alternatives and len(concepts) > 1 and max(h.coverage for h in hits) < 1.0:
         reasons.append("nenhum trecho contém todos os termos da pergunta")
     chapters = [h.chapter for h in hits[:4] if h.origin == "import"]
     if len(chapters) >= 3 and len(set(chapters)) == len(chapters):
@@ -533,6 +536,36 @@ class Retrieval:
     rewrite_usage: Usage | None = None
 
 
+_DIAGNOSTIC_TERMS = {
+    "connectivity": "ICMP ping",
+    "ping": "ICMP ping",
+    "trace": "traceroute TTL ICMP",
+    "dns": "DNS resolução de nomes",
+    "tcp": "TCP conexão porta",
+    "udp": "UDP porta",
+    "http": "HTTP código de estado",
+    "https": "HTTPS TLS certificado",
+    "tls": "TLS SSL certificado",
+    "devices": "ARP endereço MAC rede local",
+    "packets": "captura de pacotes cabeçalho",
+    "monitoring": "atraso perda de pacotes",
+}
+
+
+def diagnostic_query(diagnostic: dict[str, Any]) -> str:
+    """Search terms derived from the diagnostic itself, not from its values."""
+    data = diagnostic.get("data") or {}
+    kind = str(diagnostic.get("kind") or data.get("kind") or "")
+    terms = [_DIAGNOSTIC_TERMS.get(kind, "diagnóstico de rede")]
+    if data.get("packet_loss_percent"):
+        terms.append("perda de pacotes")
+    if any(k.startswith("rtt") or k.endswith("_ms") for k in data):
+        terms.append("atraso")
+    if "delay_variation_ms" in data or "jitter_ms" in data:
+        terms.append("variação do atraso")
+    return " ".join(terms)
+
+
 def retrieve(
     kb: Any,
     question: str,
@@ -589,7 +622,11 @@ def retrieve(
             timings["search_rewrite_s"] = time.monotonic() - started
             fused = fuse(extra, hits, limit=limit)
             hits = _budget(fused, token_budget)
-            reasons_after = assess(extra, extra_concepts) if extra_concepts else reasons
+            reasons_after = (
+                assess(extra, extra_concepts, alternatives=True)
+                if extra_concepts
+                else reasons
+            )
             return Retrieval(
                 query=query,
                 sources=hits,
@@ -632,9 +669,10 @@ def answer_events(
     """Events for the UI: stage, retrieval, token..., done. Raises on failure."""
     started = time.monotonic()
     yield {"type": "stage", "stage": "busca"}
-    retrieval = retrieve(
-        kb, question, topic=conversation.topic, client=client, cancel=cancel
-    )
+    topic = conversation.topic
+    if diagnostic and not has_technical_term(question):
+        topic = diagnostic_query(diagnostic)  # search the diagnostic's subject
+    retrieval = retrieve(kb, question, topic=topic, client=client, cancel=cancel)
     sources = retrieval.sources
     yield {
         "type": "retrieval",

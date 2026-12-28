@@ -397,3 +397,31 @@ def test_citation_after_its_sentence_uses_that_sentence(kb):
         "O destinatário anuncia a janela de recepção.\n[fonte-01]", sources
     )
     assert "[fonte-01]" in checked.text
+
+
+def test_rewrite_terms_are_alternatives_for_the_evidence_check(kb):
+    hits = search(kb, "controle de fluxo janela de recepção ARP")
+    concepts = analyze_question("controle de fluxo janela de recepção ARP")
+    assert assess(hits, concepts)  # as a question: no chunk has all of them
+    assert assess(hits, concepts, alternatives=True) == []
+
+
+def test_diagnostics_are_searched_by_their_own_subject(kb):
+    query = rag.diagnostic_query(
+        {"kind": "connectivity", "data": {"packet_loss_percent": 25, "rtt_avg_ms": 180}}
+    )
+    assert query == "ICMP ping perda de pacotes atraso"
+    assert rag.diagnostic_query({"kind": "dns", "data": {}}) == "DNS resolução de nomes"
+    model = FakeModel()
+    conversation = Conversations().get_or_create(None)
+    events = list(
+        rag.answer_events(
+            kb,
+            model,
+            conversation,
+            "Explique este resultado.",
+            diagnostic={"kind": "tcp", "data": {"status": "connected"}},
+        )
+    )
+    retrieval = next(e for e in events if e["type"] == "retrieval")
+    assert retrieval["query"] == "TCP conexão porta"

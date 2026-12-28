@@ -58,6 +58,7 @@ O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu auto
 - [Endereçamento IP, planejamento e rotas](docs/addressing-routing.md)
 - [Diagnóstico de protocolos e serviços](docs/protocols.md)
 - [Desenvolvimento e validação](docs/development.md)
+- [Atlas: arquitetura](docs/assistant/architecture.md), [base de conhecimento](docs/assistant/knowledge-base.md), [segurança](docs/assistant/security.md) e [avaliação](docs/assistant/retrieval-evaluation.md)
 - [Roadmap](ROADMAP.md)
 - [Como contribuir](CONTRIBUTING.md)
 - [Instruções para agentes e contribuidores](AGENTS.md)
@@ -87,3 +88,22 @@ e `npm --prefix src/netatlas/web run build`. Inicie `netatlas-api` como usuário
 comum e abra `http://127.0.0.1:8000/ui/`. Informe o token da API; ele fica apenas
 na memória da aba. Instalação, telas, identidade visual, testes e limitações no
 [guia do dashboard](docs/frontend-dashboard.md).
+
+
+## Atlas — assistente de Redes de Computadores
+
+O Atlas consulta uma base de conhecimento privada e local (livros importados
+pela CLI e conteúdos do NetAtlas) e mostra referências verificáveis.
+
+- **Modo consulta** (`#atlas/consulta`, `netatlas knowledge search`): busca
+  SQLite FTS5, sem IA.
+- **Modo assistente** (`#atlas`, `netatlas knowledge ask`): respostas de um
+  modelo executado pelo [Ollama](https://ollama.com) no próprio computador,
+  com a nuvem desativada (`OLLAMA_NO_CLOUD=1`). O NetAtlas não instala o
+  Ollama nem baixa modelos; o padrão é `qwen3-vl:2b-instruct`, que precisa
+  estar instalado. Sem o Ollama, o restante do NetAtlas funciona normalmente.
+
+Importação de um PDF próprio: `netatlas knowledge import ARQUIVO.pdf --title …
+--author … --process`. O PDF, o texto extraído e o índice ficam em
+`~/.local/state/netatlas/knowledge` (permissões 0700/0600) e nunca devem ser
+versionados. Detalhes em [docs/assistant](docs/assistant/architecture.md).

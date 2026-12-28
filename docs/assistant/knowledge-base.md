@@ -90,9 +90,33 @@ A interface e a CLI sempre dizem se a página impressa é verificada ou inferida
 
 Artigos, protocolos, ajuda e glossário do projeto são indexados automaticamente
 (`netatlas knowledge sync`, também executado quando a API inicia). Eles apontam
-para as rotas internas e complementam o livro. Os candidatos são buscados
-separadamente por origem e, enquanto houver trechos relevantes de livros
-importados, o conteúdo do NetAtlas ocupa no máximo um terço dos resultados.
+para as rotas internas e complementam o livro.
+
+## Regra de seleção dos trechos (implementada em `retrieval.select`)
+
+Os escores BM25 não são comparáveis entre fontes: textos do NetAtlas são curtos
+e repetem o nome do assunto no título, então sempre pontuam mais que uma página
+do livro. Por isso:
+
+1. Os candidatos são buscados separadamente por origem (livros importados e
+   NetAtlas), até 60 de cada.
+2. Escore de cada trecho: BM25 (título com peso 3) × prioridade da fonte ×
+   (1 + cobertura dos conceitos da pergunta) × 1,5 quando todos os conceitos
+   aparecem juntos; exercícios e entrevistas × 0,4.
+3. Com dois ou mais conceitos, trechos que cobrem menos da metade deles são
+   descartados.
+4. Relevância normalizada **dentro de cada origem**: escore ÷ melhor escore
+   daquela origem. Abaixo de 0,25 o trecho é descartado.
+5. Peso de origem: livro 1,0, NetAtlas 0,9. É uma preferência leve, não uma
+   cota: o melhor trecho do NetAtlas fica à frente do segundo trecho do livro
+   quando este é menos relevante que 90% do melhor do livro.
+6. No máximo 2 trechos por documento do NetAtlas, deduplicação por semelhança
+   (Jaccard > 0,8) e orçamento de tokens.
+
+Não existe divisão fixa entre fontes. (A regra anterior, "no máximo um terço
+das vagas para o NetAtlas enquanto houver trechos do livro", foi substituída;
+ela permitia 3 trechos do NetAtlas quando o livro tinha poucos trechos
+relevantes, como na pergunta sobre CIDR.)
 
 ## Comandos
 
@@ -108,3 +132,5 @@ importados, o conteúdo do NetAtlas ocupa no máximo um terço dos resultados.
 | `knowledge check` | Verificação de integridade do FTS5. |
 | `knowledge evaluate ID` | Avalia a recuperação contra o sumário do livro. |
 | `knowledge structure ID` | Seções do corpo com páginas e inconsistências em relação ao sumário. |
+| `knowledge ask "pergunta" [--then "acompanhamento"]` | Modo assistente pela CLI (Ollama local). |
+| `knowledge evaluate ID --rewrite` | Compara a busca textual com a busca com reformulação pelo modelo local. |

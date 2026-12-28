@@ -48,7 +48,9 @@ SQLite FTS5 privado (knowledge.sqlite3)
 | `synonyms.py` / `retrieval.py` | Conceitos com siglas e sinônimos, consulta FTS5 segura, ranking, deduplicação, orçamento de tokens e excertos. |
 | `catalog.json` / `catalog.py` | Rotas, ferramentas, laboratórios, glossário e referências existentes, gerados a partir da área educacional. |
 | `tools.py` | Recomendação determinística de ferramentas, artigos, protocolos e laboratórios. |
-| `evaluation.py` | Avaliação da recuperação contra o sumário do próprio livro. |
+| `llm.py` | Cliente do Ollama local: somente `http://` em loopback, sem proxy, modelos de nuvem recusados, contexto, threads, limite de resposta, timeout, cancelamento entre tokens, descarregamento. |
+| `rag.py` | Critérios de busca insuficiente, reformulação (uma tentativa), fusão, contexto `[fonte-NN]`, validação da resposta, seleção de campos de diagnósticos, conversas em memória. |
+| `evaluation.py` | Avaliação da recuperação contra o sumário do próprio livro e comparação com a reformulação. |
 | `service.py` / `api.py` | Estado do Atlas no processo da API, trabalho em segundo plano e rotas REST. |
 | `cli.py` | `netatlas knowledge …`. |
 
@@ -65,9 +67,86 @@ SQLite FTS5 privado (knowledge.sqlite3)
 - **OCR seletivo.** Só páginas cuja camada de texto é reprovada (glifos de uso
   privado, U+FFFD) passam por OCR. No PDF analisado, quase todas foram.
 - **Busca lexical primeiro.** FTS5 com BM25, sinônimos e metadados atende
-  perguntas de redes, que são ricas em siglas e termos técnicos. Busca semântica
-  pode ser avaliada depois, se a avaliação mostrar necessidade.
+  perguntas de redes, que são ricas em siglas e termos técnicos. Para
+  paráfrases sem termo técnico, o modo assistente reformula a pergunta com o
+  modelo local já instalado (decisão de 28/12/2026); embeddings não foram
+  adicionados.
 - **Catálogo gerado.** As rotas vêm do mesmo código que renderiza a área
   educacional; um teste falha se o catálogo ficar desatualizado.
 - **Um worker e uma trava.** Processamento de documentos e geração do modelo
   nunca rodam ao mesmo tempo, para caber em ~8 GB de RAM.
+
+## Modo assistente (etapas 6–7)
+
+```text
+pergunta original
+  │
+  ├─ acompanhamento sem termo técnico? → busca pelo assunto da conversa
+  ▼
+busca textual (FTS5) ── suficiente? ── sim ──────────────┐
+  │ não (critérios abaixo)                               │
+  ▼                                                      │
+modelo local → termos técnicos (JSON, 1 tentativa)       │
+  ▼                                                      │
+segunda busca → fusão por posição recíproca (RRF, k=10)  │
+  ▼                                                      ▼
+até 4 trechos, ~1400 tokens, como blocos <fonte id="fonte-NN">
+  ▼
+modelo local responde à pergunta ORIGINAL (streaming)
+  ▼
+validação no backend → resposta + referências da base
+```
+
+### Critérios de resultado insuficiente (`rag.assess`)
+
+A reformulação só acontece se pelo menos um destes for verdadeiro:
+
+1. nenhum trecho encontrado (ou a pergunta não tem termos pesquisáveis);
+2. pergunta com dois ou mais conceitos em que nenhum trecho contém todos eles;
+3. os trechos do livro entre os quatro primeiros vêm, todos, de capítulos
+   diferentes (três ou mais), sinal de que a busca não achou um assunto comum.
+
+Há no máximo uma reformulação por pergunta (`MAX_REWRITES = 1`). A
+reformulação recebe a pergunta e, num acompanhamento, o assunto anterior; deve
+devolver de 2 a 6 termos curtos em JSON (`format` com esquema). Termos longos,
+com URL ou fora do padrão são descartados. Os termos aparecem na interface. A
+resposta sempre é gerada para a pergunta original. Os exemplos do prompt de
+reformulação tratam de multiplexação e de correio eletrônico, assuntos que não
+estão nos conjuntos de avaliação.
+
+### Validação da resposta (`rag.validate_answer`)
+
+- Citações `[fonte-NN]` ou `(fonte-NN)` são normalizadas; identificadores que
+  não correspondem a uma fonte enviada são removidos.
+- Uma citação cuja frase compartilha menos de duas palavras de conteúdo com o
+  trecho citado é removida. É uma verificação lexical: pega citações coladas em
+  frases sem relação, mas não prova que a afirmação está correta.
+- Números de página, capítulo e seção que não pertencem às fontes enviadas são
+  trocados por `[não verificado]`. RFCs que não aparecem nos trechos recebem
+  "(não confirmada nas fontes)".
+- Título, autores, edição, capítulo, seção, páginas do PDF, página impressa e
+  seu estado vêm da base, nunca do modelo. O contexto enviado ao modelo nem
+  contém números de página.
+- Classificação: `kurose`, `netatlas`, `kurose_e_netatlas` ou
+  `conhecimento_geral` (nenhuma fonte citada). Quando a busca foi insuficiente,
+  a resposta é marcada com evidências insuficientes.
+
+### Recursos
+
+| Parâmetro | Padrão | Variável |
+| --- | --- | --- |
+| Modelo | `qwen3-vl:2b-instruct` | `NETATLAS_ATLAS_MODEL` |
+| Endereço | `http://127.0.0.1:11434` (só loopback) | `NETATLAS_ATLAS_OLLAMA_URL` |
+| Contexto | 4096 tokens | `NETATLAS_ATLAS_NUM_CTX` |
+| Resposta | 600 tokens | `NETATLAS_ATLAS_MAX_TOKENS` |
+| Threads | 6 | `NETATLAS_ATLAS_NUM_THREAD` |
+| Timeout | 240 s | `NETATLAS_ATLAS_TIMEOUT` |
+| Manter carregado | 2 min | `NETATLAS_ATLAS_KEEP_ALIVE` |
+| Modo assistente | ativado | `NETATLAS_ATLAS_AI_ENABLED` |
+
+Uma geração por vez, na mesma trava do OCR e da indexação; antes de um
+processamento de documento o modelo é descarregado. Cancelar fecha o fluxo e o
+modelo para no token seguinte. O modelo roda no processo do Ollama, nunca no
+FastAPI. Conversas ficam só na memória do processo (até 16, 10 mensagens cada,
+expiram em 1 h); o modelo recebe apenas as duas perguntas anteriores, não as
+respostas.
