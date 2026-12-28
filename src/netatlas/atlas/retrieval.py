@@ -3,7 +3,7 @@
 Pipeline: validate → normalize → group terms into concepts (with synonyms and
 acronyms) → FTS5 MATCH with bound parameters → rank (BM25, heading weight,
 source priority, concept coverage) → deduplicate → respect a token budget.
-No second model rewrites the question.
+This module never calls a model; the optional rewrite lives in atlas/rag.py.
 """
 
 from __future__ import annotations
@@ -140,6 +140,7 @@ class Hit:
     flags: list[str]
     route: str | None = None
     excerpt: list[dict[str, Any]] = field(default_factory=list)
+    coverage: float = 0.0  # share of the question's concepts found in the chunk
 
 
 def _segments(snippet: str) -> list[dict[str, Any]]:
@@ -252,29 +253,55 @@ def search(
                 if {"exercise", "interview"} & set(json.loads(row["flags"])):
                     score *= EXERCISE_WEIGHT
                 rows[row["id"]] = (row, score)
-    ranked = sorted(rows.values(), key=lambda item: -item[1])
-    # Imported books are the primary source; NetAtlas content complements
-    # them with at most a third of the slots while books have matches left.
-    cap = max(1, limit // 3)
-    books_left = sum(1 for row, _ in ranked if row["origin"] == "import")
-    deferred: list[tuple[Any, float]] = []
+    return select(list(rows.values()), concepts, limit, token_budget)
+
+
+# Selection rule (documented in docs/assistant/knowledge-base.md).
+# BM25 scores are not comparable between sources: NetAtlas texts are short and
+# their titles repeat the topic, so they always score higher than a book page.
+# Relevance is therefore normalized within each origin (score / best score of
+# that origin), and the origin weight is a mild preference, not a quota.
+ORIGIN_WEIGHT = {"import": 1.0, "netatlas": 0.9}
+RELATIVE_FLOOR = 0.25  # drop candidates below this fraction of their origin's best
+MIN_COVERAGE = 0.5  # with 2+ concepts, a chunk must cover half of them
+PER_NETATLAS_DOCUMENT = 2  # diversity: short articles and the glossary
+
+
+def select(
+    scored: list[tuple[Any, float]],
+    concepts: list[list[str]],
+    limit: int,
+    token_budget: int | None,
+) -> list[Hit]:
+    """Order scored candidates and keep the relevant, diverse, non-duplicate ones."""
+    coverage = {row["id"]: _coverage(row, concepts) for row, _ in scored}
+    if len(concepts) > 1:
+        scored = [
+            (row, score) for row, score in scored if coverage[row["id"]] >= MIN_COVERAGE
+        ]
+    best: dict[str, float] = {}
+    for row, score in scored:
+        best[row["origin"]] = max(best.get(row["origin"], 0.0), score)
+    relevance = []
+    for row, score in scored:
+        share = score / best[row["origin"]] if best[row["origin"]] > 0 else 0.0
+        if share >= RELATIVE_FLOOR:
+            weight = ORIGIN_WEIGHT.get(row["origin"], 0.9)
+            relevance.append((row, round(share * weight, 4)))
     hits: list[Hit] = []
     used = 0
-    for row, score in ranked:
-        if row["origin"] == "import":
-            books_left -= 1
-        elif books_left and sum(h.origin != "import" for h in hits) >= cap:
-            deferred.append((row, score))
+    per_document: dict[str, int] = {}
+    for row, value in sorted(relevance, key=lambda item: -item[1]):
+        document = row["document_id"]
+        if (
+            row["origin"] != "import"
+            and per_document.get(document, 0) >= PER_NETATLAS_DOCUMENT
+        ):
             continue
         if _admit(hits, row, used, token_budget):
-            hits.append(_hit(row, score))
+            hits.append(_hit(row, value, coverage[row["id"]]))
             used += row["tokens"]
-            if len(hits) >= limit:
-                return hits
-    for row, score in deferred:
-        if _admit(hits, row, used, token_budget):
-            hits.append(_hit(row, score))
-            used += row["tokens"]
+            per_document[document] = per_document.get(document, 0) + 1
             if len(hits) >= limit:
                 break
     return hits
@@ -290,7 +317,7 @@ def _admit(hits: list[Hit], row: Any, used: int, budget: int | None) -> bool:
     return not duplicate and not over
 
 
-def _hit(row: Any, score: float) -> Hit:
+def _hit(row: Any, score: float, coverage: float = 0.0) -> Hit:
     return Hit(
         chunk_id=row["id"],
         document_id=row["document_id"],
@@ -319,4 +346,5 @@ def _hit(row: Any, score: float) -> Hit:
         flags=json.loads(row["flags"]),
         route=row["route"] or row["document_route"],
         excerpt=_segments(row["snippet"] or ""),
+        coverage=round(coverage, 3),
     )

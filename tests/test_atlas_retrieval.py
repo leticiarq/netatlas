@@ -67,6 +67,11 @@ NOTES = "b" * 32
 
 @pytest.fixture
 def kb(tmp_path):
+    return build_kb(tmp_path)
+
+
+def build_kb(tmp_path):
+    """Synthetic book and NetAtlas note (also used by the RAG tests)."""
     kb = KnowledgeBase(tmp_path / "kb")
     add_doc(
         kb,
@@ -286,17 +291,66 @@ def test_imported_book_keeps_most_slots_over_many_short_notes(kb):
     assert sum(h.document_id == "e" * 32 for h in hits) >= 3
 
 
-def test_netatlas_content_fills_all_slots_when_books_have_nothing(kb):
+TOPICS = [
+    "máscaras de comprimento variável economizam endereços.",
+    "a maior sub-rede é alocada primeiro.",
+    "cada enlace ponto a ponto usa um /30.",
+    "o planejamento começa pela contagem de hosts.",
+    "prefixos maiores geram redes menores.",
+    "o broadcast de cada sub-rede é reservado.",
+    "agregação de rotas reduz tabelas.",
+    "o gateway costuma ser o primeiro host.",
+    "sobreposição de blocos causa conflitos.",
+    "documentar o plano evita erros.",
+    "endereços de rede não são atribuídos a hosts.",
+    "o cálculo usa potências de dois.",
+]
+
+
+def test_netatlas_content_fills_the_results_when_books_have_nothing(kb):
+    for n in range(4):
+        add_doc(
+            kb,
+            f"{n}" * 32,
+            f"Artigo {n}",
+            [{"text": f"VLSM {n}-{m}: " + TOPICS[(n * 3 + m) % len(TOPICS)]}
+             for m in range(3)],
+            priority=60,
+            category="netatlas",
+            origin="netatlas",
+        )  # fmt: skip
+    hits = search(kb, "VLSM")
+    assert len(hits) == 6
+    # Diversity: at most two chunks of the same NetAtlas document.
+    assert (
+        max(
+            sum(h.document_id == d for h in hits) for d in {h.document_id for h in hits}
+        )
+        <= 2
+    )
+
+
+def test_a_clearly_more_relevant_netatlas_item_beats_a_weak_book_match(kb):
     add_doc(
         kb,
-        "d" * 32,
-        "Notas",
-        [{"text": f"O VLSM divide redes, exemplo {n}."} for n in range(8)],
-        priority=40,
+        "9" * 32,
+        "Artigo de QUIC",
+        [{"text": "O QUIC roda sobre UDP e integra o TLS 1.3 ao transporte; "
+          "o QUIC reduz a latência de estabelecimento de conexão."}],
+        priority=60,
         category="netatlas",
         origin="netatlas",
-    )
-    assert len(search(kb, "VLSM")) == 6
+    )  # fmt: skip
+    hits = search(kb, "QUIC e TLS 1.3")
+    assert hits[0].document_id == "9" * 32
+    # Book chunks that do not cover the question's concepts are not included.
+    assert all(h.document_id != BOOK for h in hits)
+
+
+def test_weak_matches_far_below_the_best_are_dropped(kb):
+    hits = search(kb, "controle de fluxo janela de recepção")
+    best = hits[0].score
+    assert all(h.score >= 0.25 * best for h in hits)
 
 
 def test_no_results_returns_empty_list(kb):
