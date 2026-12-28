@@ -36,10 +36,10 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 
 | # | Etapa | Estado |
 | --- | --- | --- |
-| 1 | Extração e avaliação do OCR | Amostra aprovada; OCR integral em execução (28/12/2026) |
-| 2 | Gerenciamento privado dos documentos | Implementado (3ea5782); OCR integral em execução |
-| 3 | Chunking e indexação FTS5 | Implementado (29a3eba); validação no livro pendente do OCR |
-| 4 | Recuperação e avaliação | Implementado (dd19510); avaliação no livro pendente do OCR |
+| 1 | Extração e avaliação do OCR | Concluída: 660 páginas por OCR, sem falhas (28/12/2026) |
+| 2 | Gerenciamento privado dos documentos | Implementado (3ea5782); correção de página impressa (369b9b6) |
+| 3 | Chunking e indexação FTS5 | Implementado e validado no livro (29a3eba, 80e26c8, b32218e) |
+| 4 | Recuperação e avaliação | Avaliada no livro (813e1ea); aguardando aprovação da desenvolvedora |
 | 5 | Modo consulta | API e CLI implementadas (876e4b1); interface na etapa 8 |
 | 6 | Integração Ollama | Pendente |
 | 7 | RAG e referências | Pendente |
@@ -149,21 +149,62 @@ Estimativa do OCR integral (~655 páginas, excluindo as vazias confirmadas):
   `NETATLAS_ATLAS_ENABLED`, `NETATLAS_KNOWLEDGE_DIR`.
 - CLI: `netatlas knowledge import|list|status|process|reindex|enable|disable|
   remove|sync|check|search|evaluate`.
-- Testes: 467 Python, 47 Node.
+- Testes: 505 Python, 47 Node, 14 Playwright.
 
-## Observações do OCR em andamento
+## Importação integral do livro (28/12/2026)
 
-- Sumário (páginas físicas 19–24): o OCR perde o alinhamento das colunas em
-  parte das páginas (números de seção separados de títulos e páginas). O
-  sumário extraído cobre apenas parte das seções; a avaliação usa os títulos
-  numerados do corpo do livro como referência principal.
-- Contagens nas páginas 1–226 (capítulos 1–3): termos da tradução presentes,
-  por exemplo “apresentação de três vias” (16), “janela de congestionamento”
-  (21), “partida lenta” (26), “repetição seletiva” (5), “vazão” (103).
+Documento `17e57448235d45c8a1c027f189d15b43`, importado pela CLI definitiva.
+
+- 660 páginas processadas: 0 pela camada de texto (todas reprovadas pelo
+  detector), 660 por OCR, 0 falhas. 652 `ok`, 3 `sparse` (1, 3, 5: capa e
+  folha de rosto), 5 `empty` (2, 4, 8, 10, 659: páginas em branco).
+- Tempo: 49 min 37 s de relógio (média 4,50 s/página, mediana 4,39 s, máximo
+  10,51 s); 99% de um núcleo; pico de memória 110 MB. Indexação: 2,3–3,4 s,
+  ~50 MB.
+- Arquivos privados: cópia do PDF 220.542.245 bytes; `knowledge.sqlite3`
+  12.025.856 bytes (páginas, trechos, FTS5 e conteúdo do NetAtlas); diretório
+  inteiro 232.568.101 bytes; `work/` vazio.
+- Texto: 2.222.419 caracteres extraídos; 1.851 trechos (média 419 tokens,
+  máximo 600); 2.033 linhas de destroço descartadas e contadas.
+- Página impressa: 361 verificadas, 272 inferidas, 27 indisponíveis (1–25 em
+  algarismos romanos e 659–660). Todas com deslocamento 24.
+- Legibilidade (palavras que aparecem ≥3 vezes no livro): 96,6% no livro;
+  95,9–98,5% nas seções dos 16 temas pedidos.
+
+### Defeitos encontrados e corrigidos com testes
+
+- Leitura sistemática "16x" → "15x" no cabeçalho fazia 9 páginas parecerem
+  verificadas com número errado: leituras agora seguem a ordem das páginas.
+- Títulos de capítulo 4, 5, 6 e 9 vinham só do sumário (desalinhado): agora
+  vêm do cabeçalho corrido do corpo, com o sumário como complemento.
+- Abertura de capítulo herdava a última seção do capítulo anterior.
+- Índice remissivo e referências entravam nos resultados: marcados
+  `navigation`/`bibliography` e excluídos da busca.
+- Exercícios, problemas, Wireshark Labs e entrevistas: rotulados e com peso
+  menor na busca.
+- Corte SQL antes da prioridade deixava o livro fora dos candidatos; o
+  conteúdo do NetAtlas ocupa no máximo 1/3 das vagas enquanto houver trechos
+  do livro.
+- Trechos distintos da mesma página eram descartados como duplicados.
+- Títulos em maiúsculas, títulos quebrados em duas linhas e título terminado
+  em ano ("1.7.4 … década de 1990").
+
+### Estrutura (`netatlas knowledge structure`)
+
+228 seções no corpo; 9 capítulos com título. Lacunas documentadas, sem
+correção por adivinhação: 4.2 (número separado do título pelo OCR), 7.4.1
+(lido "7.41"), 7.5.1 (número isolado, título ausente). Sumário: 103 entradas
+lidas (páginas 21, 22 e 24 perderam o alinhamento); onde há as duas fontes, a
+página impressa coincide em 95 de 97 seções; as 2 divergências e 4 números
+("2.74", "71.1", "74.2", "75.3") são erros de OCR do próprio sumário.
+
+### Avaliação da recuperação
+
+Ver `docs/assistant/retrieval-evaluation.md`. 19 perguntas: 14 PASS,
+5 PARTIAL, 0 FAIL. 28 variantes: 20 PASS, 4 PARTIAL, 4 FAIL (paráfrases sem
+termo técnico — limite da busca lexical).
 
 ## Próximo passo
 
-1. Terminado o OCR: `netatlas knowledge process <id>` (indexação com o código
-   atual), relatório de páginas, verificação dos temas pedidos e
-   `knowledge evaluate <id>`.
-2. Só depois: etapa 6 (Ollama).
+Aguardando aprovação da desenvolvedora para a avaliação da base. Só depois:
+etapa 6 (Ollama). Ollama não foi iniciado nem usado.

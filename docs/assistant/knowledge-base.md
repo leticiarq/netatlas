@@ -57,6 +57,11 @@ cabeçalho da página:
   a no máximo 20 páginas;
 - caso contrário, **desconhecida**: apenas a página do PDF é mostrada.
 
+Antes da confirmação, as leituras que quebram a ordem das páginas são
+descartadas. O OCR pode errar o mesmo dígito em páginas seguidas, e uma
+leitura errada confirmaria a outra. Uma leitura isolada também conta como
+verificada quando concorda com as páginas verificadas dos dois lados.
+
 A interface e a CLI sempre dizem se a página impressa é verificada ou inferida.
 
 ## Trechos
@@ -68,6 +73,14 @@ A interface e a CLI sempre dizem se a página impressa é verificada ou inferida
   contadas. Nenhum texto é inventado para preencher falhas.
 - Capítulo, seção e subseção vêm dos títulos numerados (`3.5.6 …`). O sumário
   e as referências cruzadas não reiniciam a estrutura.
+- Os títulos de capítulo vêm do cabeçalho corrido do corpo, confirmado em
+  pelo menos duas páginas; o sumário só preenche lacunas. A página de abertura
+  de cada capítulo já pertence a esse capítulo.
+- Índice remissivo e sumário recebem a marca `navigation`; referências
+  bibliográficas, `bibliography`. Nenhum dos dois aparece nas pesquisas.
+  Exercícios, problemas, Wireshark Labs e tarefas recebem `exercise`, e as
+  entrevistas, `interview`; esses trechos continuam pesquisáveis, mas ficam
+  abaixo do texto explicativo.
 - Cada trecho tem cerca de 350 tokens (no máximo 600) e repete 60 tokens do
   trecho anterior.
 - Os trechos recebem marcas de limitação: `figure`, `table`, `formula`,
@@ -76,8 +89,10 @@ A interface e a CLI sempre dizem se a página impressa é verificada ou inferida
 ## Fontes do NetAtlas
 
 Artigos, protocolos, ajuda e glossário do projeto são indexados automaticamente
-(`netatlas knowledge sync`, também executado quando a API inicia). Eles têm
-prioridade menor que o livro e apontam para as rotas internas.
+(`netatlas knowledge sync`, também executado quando a API inicia). Eles apontam
+para as rotas internas e complementam o livro. Os candidatos são buscados
+separadamente por origem e, enquanto houver trechos relevantes de livros
+importados, o conteúdo do NetAtlas ocupa no máximo um terço dos resultados.
 
 ## Comandos
 
@@ -92,3 +107,4 @@ prioridade menor que o livro e apontam para as rotas internas.
 | `knowledge search "pergunta"` | Modo consulta pela CLI. |
 | `knowledge check` | Verificação de integridade do FTS5. |
 | `knowledge evaluate ID` | Avalia a recuperação contra o sumário do livro. |
+| `knowledge structure ID` | Seções do corpo com páginas e inconsistências em relação ao sumário. |
