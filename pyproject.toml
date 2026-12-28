@@ -31,7 +31,12 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-netatlas = ["web/dist/*", "web/dist/assets/*"]
+netatlas = [
+    "web/dist/*",
+    "web/dist/assets/*",
+    "atlas/catalog.json",
+    "web/src/knowledge/content/**/*.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

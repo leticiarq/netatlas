@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     sha256 TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL CHECK (kind IN ('pdf', 'markdown')),
+    origin TEXT NOT NULL DEFAULT 'import',
+    route TEXT,
     title TEXT NOT NULL,
     authors TEXT NOT NULL DEFAULT '[]',
     edition TEXT,
@@ -75,6 +77,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     section_title TEXT,
     subsection TEXT,
     subsection_title TEXT,
+    route TEXT,
     flags TEXT NOT NULL DEFAULT '[]',
     unreadable_lines INTEGER NOT NULL DEFAULT 0,
     UNIQUE (document_id, ordinal)
@@ -98,8 +101,18 @@ END;
 
 
 def private_directory(path: Path) -> Path:
-    """Create or accept a directory owned by the current user with mode 0700."""
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    """Create or accept a directory owned by the current user with mode 0700.
+
+    Missing ancestors are created 0700 too (mkdir's `parents` would use the
+    umask), so a knowledge directory inside the API state stays private.
+    """
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
     if (
         not stat.S_ISDIR(info.st_mode)
@@ -164,4 +177,21 @@ def initialize(database: Path) -> None:
             raise ValueError("versão do banco de conhecimento não suportada")
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
+        _add_missing_columns(db)
         db.execute("PRAGMA user_version=1")
+
+
+# Columns added after the first local databases were created. ALTER TABLE
+# keeps existing rows (and the extracted pages) intact.
+_LATE_COLUMNS = (
+    ("documents", "origin", "TEXT NOT NULL DEFAULT 'import'"),
+    ("documents", "route", "TEXT"),
+    ("chunks", "route", "TEXT"),
+)
+
+
+def _add_missing_columns(db: sqlite3.Connection) -> None:
+    for table, column, definition in _LATE_COLUMNS:
+        present = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        if column not in present:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")

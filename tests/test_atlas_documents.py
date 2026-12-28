@@ -342,3 +342,8 @@ def test_external_tools_run_in_their_own_session(monkeypatch, tmp_path):
         extract.page_text(tmp_path / "x.pdf", 1)
     assert seen["start_new_session"] is True
     assert "HOME" not in seen["env"] and "NETATLAS_TOKEN" not in seen["env"]
+
+
+def test_new_parent_directories_are_created_private(tmp_path):
+    KnowledgeBase(tmp_path / "state" / "knowledge")
+    assert stat.S_IMODE((tmp_path / "state").stat().st_mode) == 0o700

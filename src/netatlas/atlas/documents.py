@@ -31,6 +31,8 @@ _TEXT_FIELD = re.compile(r"^[^\x00-\x1f\x7f]*$")
 PUBLIC_FIELDS = (
     "id",
     "kind",
+    "origin",
+    "route",
     "title",
     "authors",
     "edition",
@@ -51,6 +53,24 @@ PUBLIC_FIELDS = (
     "updated_at",
     "indexed_at",
 )
+
+
+@dataclass(frozen=True)
+class TextSource:
+    """A text document shipped with NetAtlas (article, protocol, help, glossary).
+
+    `key` is its stable identity; `route` the internal page that cites it.
+    `sections` gives per-entry routes for sources such as the glossary.
+    """
+
+    key: str
+    title: str
+    category: str
+    priority: int
+    route: str
+    text: str
+    language: str = "pt-BR"
+    sections: tuple[tuple[str, str, str], ...] = ()
 
 
 class KnowledgeError(Exception):
@@ -82,6 +102,15 @@ class DocumentMeta:
             raise KnowledgeError("prioridade deve estar entre 0 e 100")
         if any(not _TEXT_FIELD.match(t) for t in texts):
             raise KnowledgeError("metadados não podem conter caracteres de controle")
+
+
+_INSERT_CHUNK = (
+    "INSERT INTO chunks (document_id, ordinal, heading, text, tokens, page_start, "
+    "page_end, printed_start, printed_end, printed_source, chapter, chapter_title, "
+    "section, section_title, subsection, subsection_title, route, flags, "
+    "unreadable_lines) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+    "?, ?)"
+)
 
 
 def _now() -> str:
@@ -502,6 +531,142 @@ class KnowledgeBase:
                 (_now(), doc_id),
             )
 
+    # -- built-in text sources --------------------------------------------
+    def sync_text_sources(self, sources: list[TextSource]) -> dict[str, int]:
+        """Index NetAtlas content; unchanged sources are skipped by content hash.
+
+        Only documents with origin 'netatlas' are touched: imported books are
+        never modified or removed here.
+        """
+        counts = {"added": 0, "updated": 0, "removed": 0, "unchanged": 0}
+        keep: set[str] = set()
+        with self.worker_lock(), self._connect() as db:
+            for source in sources:
+                doc_id = hashlib.sha256(source.key.encode()).hexdigest()[:32]
+                keep.add(doc_id)
+                payload = json.dumps(
+                    [
+                        source.key,
+                        source.title,
+                        source.route,
+                        source.text,
+                        source.sections,
+                    ],
+                    ensure_ascii=False,
+                )
+                digest = hashlib.sha256(payload.encode()).hexdigest()
+                row = db.execute(
+                    "SELECT sha256, status FROM documents WHERE id=?", (doc_id,)
+                ).fetchone()
+                if row and row["sha256"] == digest and row["status"] == "indexed":
+                    counts["unchanged"] += 1
+                    continue
+                counts["updated" if row else "added"] += 1
+                self._store_text_source(db, doc_id, digest, source, exists=bool(row))
+            stale = db.execute(
+                "SELECT id FROM documents WHERE origin='netatlas' AND "
+                "status != 'removed'"
+            ).fetchall()
+            for row in stale:
+                if row["id"] not in keep:
+                    db.execute("DELETE FROM chunks WHERE document_id=?", (row["id"],))
+                    db.execute(
+                        "UPDATE documents SET status='removed', chunk_count=0, "
+                        "updated_at=? WHERE id=?",
+                        (_now(), row["id"]),
+                    )
+                    counts["removed"] += 1
+        return counts
+
+    def _store_text_source(
+        self, db: Any, doc_id: str, digest: str, source: TextSource, *, exists: bool
+    ) -> None:
+        if source.sections:
+            chunks = []
+            for route, heading, text in source.sections:
+                chunk = chunking.Chunk(
+                    text=f"{heading}: {text}",
+                    tokens=chunking.estimate_tokens(text),
+                    chapter_title=source.title,
+                    section_title=heading,
+                )
+                chunks.append((chunk, route))
+        else:
+            chunks = [
+                (c, None)
+                for c in chunking.chunk_markdown(source.text, title=source.title)
+            ]
+        now = _now()
+        size = len(source.text.encode()) + sum(len(s[2]) for s in source.sections)
+        if exists:
+            db.execute(
+                "UPDATE documents SET sha256=?, title=?, category=?, priority=?, "
+                "route=?, status='indexed', phase=NULL, error=NULL, size_bytes=?, "
+                "chunk_count=?, indexed_at=?, updated_at=? WHERE id=?",
+                (
+                    digest,
+                    source.title,
+                    source.category,
+                    source.priority,
+                    source.route,
+                    size,
+                    len(chunks),
+                    now,
+                    now,
+                    doc_id,
+                ),
+            )
+        else:
+            db.execute(
+                "INSERT INTO documents (id, sha256, kind, origin, route, title, "
+                "authors, language, category, priority, status, size_bytes, "
+                "chunk_count, imported_at, updated_at, indexed_at) VALUES "
+                "(?, ?, 'markdown', 'netatlas', ?, ?, '[\"NetAtlas\"]', ?, ?, ?, "
+                "'indexed', ?, ?, ?, ?, ?)",
+                (
+                    doc_id,
+                    digest,
+                    source.route,
+                    source.title,
+                    source.language,
+                    source.category,
+                    source.priority,
+                    size,
+                    len(chunks),
+                    now,
+                    now,
+                    now,
+                ),
+            )
+        db.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
+        db.executemany(
+            _INSERT_CHUNK,
+            [
+                (
+                    doc_id,
+                    ordinal,
+                    c.heading,
+                    c.text,
+                    c.tokens,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    c.chapter_title,
+                    None,
+                    c.section_title,
+                    None,
+                    None,
+                    route,
+                    json.dumps(sorted(c.flags)),
+                    0,
+                )
+                for ordinal, (c, route) in enumerate(chunks)
+            ],
+        )
+
     # -- indexing ----------------------------------------------------------
     def reindex(self, doc_id: str) -> dict[str, Any]:
         """Rebuild chunks from stored pages; never extracts or OCRs again."""
@@ -549,11 +714,7 @@ class KnowledgeBase:
         with self._connect() as db:
             db.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
             db.executemany(
-                "INSERT INTO chunks (document_id, ordinal, heading, text, tokens, "
-                "page_start, page_end, printed_start, printed_end, printed_source, "
-                "chapter, chapter_title, section, section_title, subsection, "
-                "subsection_title, flags, unreadable_lines) VALUES "
-                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                _INSERT_CHUNK,
                 [
                     (
                         doc_id,
@@ -572,6 +733,7 @@ class KnowledgeBase:
                         c.section_title,
                         c.subsection,
                         c.subsection_title,
+                        None,
                         json.dumps(sorted(c.flags)),
                         c.unreadable_lines,
                     )

@@ -455,14 +455,17 @@ _FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
 
 def chunk_markdown(
-    text: str, *, target: int = TARGET_TOKENS, maximum: int = MAX_TOKENS
+    text: str,
+    *,
+    title: str | None = None,
+    target: int = TARGET_TOKENS,
+    maximum: int = MAX_TOKENS,
 ) -> list[Chunk]:
     """Chunk a NetAtlas Markdown article by `##`/`###` sections."""
-    title = None
     front = _FRONT.match(text)
     if front:
         for line in front.group(1).splitlines():
-            if line.startswith("title:"):
+            if line.startswith("title:") and title is None:
                 title = line.split(":", 1)[1].strip()
         text = text[front.end() :]
     sections: list[tuple[str | None, list[str]]] = [(None, [])]

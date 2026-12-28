@@ -1,0 +1,247 @@
+import json
+
+import pytest
+
+from netatlas.atlas import retrieval
+from netatlas.atlas.documents import KnowledgeBase
+from netatlas.atlas.retrieval import (
+    QueryError,
+    SearchFilters,
+    analyze_question,
+    fts_query,
+    search,
+)
+
+
+def add_doc(kb, doc_id, title, chunks, *, priority=50, category="livro", enabled=True):
+    """Insert an already-indexed synthetic document directly (no PDF needed)."""
+    with kb._connect() as db:
+        db.execute(
+            "INSERT INTO documents (id, sha256, kind, title, authors, edition, "
+            "language, category, priority, enabled, status, size_bytes, "
+            "page_count, pages_done, chunk_count, imported_at, updated_at) VALUES "
+            "(?, ?, 'pdf', ?, '[\"Autora\"]', '6ª', 'pt-BR', ?, ?, ?, 'indexed', "
+            "1, 10, 10, ?, '2026-12-28', '2026-12-28')",
+            (doc_id, doc_id, title, category, priority, int(enabled), len(chunks)),
+        )
+        for ordinal, chunk in enumerate(chunks):
+            db.execute(
+                "INSERT INTO chunks (document_id, ordinal, heading, text, tokens, "
+                "page_start, page_end, printed_start, printed_end, printed_source, "
+                "chapter, chapter_title, section, section_title, subsection, "
+                "subsection_title, flags) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    doc_id, ordinal, chunk.get("heading", ""), chunk["text"],
+                    len(chunk["text"]) // 3, chunk.get("page"), chunk.get("page"),
+                    chunk.get("printed"), chunk.get("printed"),
+                    "verified" if chunk.get("printed") else None,
+                    chunk.get("chapter"), None, chunk.get("section"), None, None,
+                    None, json.dumps(chunk.get("flags", [])),
+                ),
+            )  # fmt: skip
+
+
+BOOK = "a" * 32
+NOTES = "b" * 32
+
+
+@pytest.fixture
+def kb(tmp_path):
+    kb = KnowledgeBase(tmp_path / "kb")
+    add_doc(
+        kb,
+        BOOK,
+        "Livro de redes",
+        [
+            {
+                "text": "O TCP provê controle de fluxo: o destinatário anuncia a "
+                "janela de recepção (rwnd) e o remetente não envia além dela.",
+                "heading": "3.5.5 Controle de fluxo",
+                "page": 210,
+                "printed": 186,
+                "chapter": 3,
+                "section": "3.5",
+            },
+            {
+                "text": "O controle de congestionamento do TCP ajusta a janela de "
+                "congestionamento (cwnd) conforme perdas na rede.",
+                "heading": "3.7 Controle de congestionamento no TCP",
+                "page": 230,
+                "printed": 206,
+                "chapter": 3,
+                "section": "3.7",
+            },
+            {
+                "text": "O ARP resolve endereços IP em endereços MAC dentro da "
+                "mesma sub-rede, usando consultas em broadcast.",
+                "heading": "5.4.1 Endereçamento na camada de enlace e ARP",
+                "page": 370,
+                "printed": 346,
+                "chapter": 5,
+                "section": "5.4",
+                "flags": ["ocr", "figure"],
+            },
+            {
+                "text": "A apresentação de três vias estabelece a conexão TCP com "
+                "segmentos SYN, SYNACK e ACK.",
+                "heading": "3.5.6 Gerenciamento da conexão TCP",
+                "page": 215,
+                "printed": 191,
+                "chapter": 3,
+                "section": "3.5",
+            },
+            {
+                "text": "Roteadores consultam a tabela de repasse para decidir a "
+                "interface de saída de cada datagrama.",
+                "page": 250,
+                "printed": 226,
+                "chapter": 4,
+                "section": "4.1",
+            },
+        ],  # fmt: skip
+        priority=100,
+    )
+    add_doc(
+        kb,
+        NOTES,
+        "Artigo NetAtlas",
+        [
+            {
+                "text": "Controle de fluxo protege o receptor; controle de "
+                "congestionamento protege a rede.",
+                "heading": "Controle de fluxo e congestionamento",
+            }
+        ],
+        priority=40,
+        category="netatlas",
+    )
+    return kb
+
+
+def test_question_analysis_drops_question_words_and_finds_concepts():
+    concepts = analyze_question(
+        "Qual a diferença entre controle de fluxo e congestionamento?"
+    )
+    joined = [" | ".join(c) for c in concepts]
+    assert any("controle de fluxo" in c and "flow control" in c for c in joined)
+    assert any("congestionamento" in c for c in joined)
+    assert not any(c in {"qual", "diferenca", "entre"} for c in joined)
+
+
+def test_synonyms_cover_portuguese_translation_of_the_book():
+    concepts = analyze_question("Como funciona o three-way handshake?")
+    variants = {v for c in concepts for v in c}
+    assert "apresentacao de tres vias" in variants
+
+
+def test_acronyms_expand_to_full_names():
+    variants = {v for c in analyze_question("O que é DHCP?") for v in c}
+    assert "dhcp" in variants and any("configuracao dinamica" in v for v in variants)
+
+
+def test_fts_query_quotes_every_term_against_syntax_injection():
+    query = fts_query([['tcp" OR text:*', "near(a b)"]])
+    assert query.count('"') % 2 == 0
+    assert "OR text:*" not in query.replace('""', "")
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "x" * 501, "\x00abc"])
+def test_invalid_questions_are_rejected(bad):
+    with pytest.raises(QueryError):
+        analyze_question(bad)
+
+
+def test_question_without_searchable_terms_is_rejected():
+    with pytest.raises(QueryError, match="termos"):
+        analyze_question("o que é isso?")
+
+
+def test_flow_vs_congestion_returns_both_sections_with_metadata(kb):
+    hits = search(kb, "Qual a diferença entre controle de fluxo e congestionamento?")
+    sections = [h.section for h in hits if h.document_id == BOOK]
+    assert sections[:2] in (["3.5", "3.7"], ["3.7", "3.5"])
+    first = hits[0]
+    assert first.printed_start is not None and first.printed_source == "verified"
+    assert first.document_title and first.authors == ["Autora"]
+
+
+def test_portuguese_book_vocabulary_is_found_from_english_terms(kb):
+    hits = search(kb, "three-way handshake")
+    assert hits[0].page_start == 215
+
+
+def test_plural_and_accent_variations_match(kb):
+    assert search(kb, "roteador tabela")[0].page_start == 250
+    assert search(kb, "recepcao")[0].page_start == 210
+
+
+def test_priority_prefers_the_book_when_relevance_is_similar(kb):
+    hits = search(kb, "controle de fluxo")
+    assert hits[0].document_id == BOOK
+
+
+def test_filters_by_document_chapter_and_category(kb):
+    only_notes = search(
+        kb, "controle de fluxo", filters=SearchFilters(category="netatlas")
+    )
+    assert {h.document_id for h in only_notes} == {NOTES}
+    chapter5 = search(kb, "ARP TCP", filters=SearchFilters(chapter=5))
+    assert {h.chapter for h in chapter5} == {5}
+    by_doc = search(kb, "controle", filters=SearchFilters(document_ids=[NOTES]))
+    assert {h.document_id for h in by_doc} == {NOTES}
+
+
+def test_disabled_documents_are_not_searched(kb):
+    kb.set_enabled(BOOK, False)
+    assert all(h.document_id != BOOK for h in search(kb, "controle de fluxo"))
+
+
+def test_no_results_returns_empty_list(kb):
+    assert search(kb, "fibra óptica monomodo") == []
+
+
+def test_excerpt_is_short_with_safe_highlight_segments(kb):
+    hit = search(kb, "ARP")[0]
+    text = "".join(segment["text"] for segment in hit.excerpt)
+    assert len(text) <= 320
+    assert any(s["match"] and s["text"].lower() == "arp" for s in hit.excerpt)
+    assert "figure" in hit.flags
+
+
+def test_limit_and_token_budget_are_respected(kb):
+    hits = search(kb, "TCP controle janela", limit=2)
+    assert len(hits) <= 2
+    small = search(kb, "TCP controle janela", limit=6, token_budget=50)
+    assert sum(h.tokens for h in small) <= 50 or len(small) == 1
+
+
+def test_overlapping_chunks_of_the_same_pages_are_deduplicated(kb):
+    add_doc(
+        kb,
+        "c" * 32,
+        "Cópia",
+        [
+            {
+                "text": "O ARP resolve endereços IP em MAC na sub-rede. Parte 1.",
+                "page": 1,
+            },
+            {
+                "text": "O ARP resolve endereços IP em MAC na sub-rede. Parte 1.",
+                "page": 1,
+            },
+        ],
+    )
+    hits = search(kb, "ARP resolve", filters=SearchFilters(document_ids=["c" * 32]))
+    assert len(hits) == 1
+
+
+def test_search_uses_bound_parameters(kb, monkeypatch):
+    # A hostile question reaches SQLite only as a bound MATCH parameter.
+    assert search(kb, "'); DROP TABLE chunks; --") == []
+    assert kb.check_index()["chunks"] > 0
+
+
+def test_retrieval_module_does_not_import_network_or_model_code():
+    source = retrieval.__loader__.get_source(retrieval.__name__)
+    assert "httpx" not in source and "socket" not in source
