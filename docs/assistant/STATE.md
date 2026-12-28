@@ -37,10 +37,10 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 | # | Etapa | Estado |
 | --- | --- | --- |
 | 1 | Extração e avaliação do OCR | Amostra avaliada; OCR integral aguardando aprovação |
-| 2 | Gerenciamento privado dos documentos | Implementado (`atlas/documents.py`, `store.py`, `cli.py`); OCR integral em execução |
-| 3 | Chunking e indexação FTS5 | Pendente |
-| 4 | Recuperação e avaliação | Pendente |
-| 5 | Modo consulta | Pendente |
+| 2 | Gerenciamento privado dos documentos | Implementado (3ea5782); OCR integral em execução |
+| 3 | Chunking e indexação FTS5 | Implementado (29a3eba); validação no livro pendente do OCR |
+| 4 | Recuperação e avaliação | Implementado (dd19510); avaliação no livro pendente do OCR |
+| 5 | Modo consulta | API e CLI implementadas (876e4b1); interface na etapa 8 |
 | 6 | Integração Ollama | Pendente |
 | 7 | RAG e referências | Pendente |
 | 8 | Interface gráfica | Pendente |
@@ -127,6 +127,32 @@ Estimativa do OCR integral (~655 páginas, excluindo as vazias confirmadas):
 - CI instala `poppler-utils` para os testes com PDFs sintéticos.
 - Testes: 385 no total (54 novos do Atlas até aqui).
 
+## Etapas 3–5 — o que existe (28/12/2026)
+
+- `atlas/chunking.py`: remove cabeçalho corrido, junta hifenização de fim de
+  linha (mantém compostos legítimos e `Accept-Language`), descarta e conta
+  linhas de destroço do OCR, sinaliza `figure`, `table`, `formula`,
+  `unreadable`, `ocr`. Títulos numerados aceitos só na maior cadeia crescente
+  (sumário e referências cruzadas não reiniciam a estrutura); páginas com ≥6
+  linhas numeradas são tratadas como sumário. Alvo 350, máximo 600 tokens,
+  sobreposição 60; estimativa 1 token = 3 caracteres.
+- `store.py`: `chunks` + `chunks_fts` (FTS5 com conteúdo externo, triggers);
+  colunas `origin`/`route` com migração por `ALTER TABLE`.
+- `retrieval.py` + `synonyms.py`: conceitos com siglas e sinônimos PT/EN
+  (vocabulário da tradução), termos sempre entre aspas e parâmetros ligados,
+  BM25 com peso de título, prioridade, cobertura, deduplicação, orçamento.
+- `catalog.json` (gerado por `npm run atlas:catalog`, verificado por teste) e
+  `catalog.py`: 131 fontes do NetAtlas (artigos, protocolos, ajuda, glossário).
+- `evaluation.py`: 19 perguntas; confere páginas contra o sumário do livro.
+- API `/api/v1/atlas/...` (status, documentos, reindexar/retomar/cancelar,
+  remover com confirmação, limpar índice, verificar, sincronizar, pesquisar).
+  `NETATLAS_ATLAS_ENABLED`, `NETATLAS_KNOWLEDGE_DIR`.
+- CLI: `netatlas knowledge import|list|status|process|reindex|enable|disable|
+  remove|sync|check|search|evaluate`.
+- Testes: 467 Python, 47 Node.
+
 ## Próximo passo
 
-OCR integral do PDF pelo importador definitivo (aprovado em 28/12/2026).
+1. Terminado o OCR: `netatlas knowledge status <id>`, relatório de páginas,
+   verificação dos temas pedidos, `knowledge evaluate <id>`, ajustes.
+2. Só depois: etapa 6 (Ollama).
