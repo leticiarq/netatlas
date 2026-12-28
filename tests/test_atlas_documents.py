@@ -301,6 +301,38 @@ def test_printed_pages_never_inferred_across_offset_changes():
     assert 3 not in result
 
 
+def test_consistent_ocr_misreads_are_not_verified():
+    # Pages 44-48 print 20-24, but OCR reads "6" as "5" in the same way on
+    # each of them, so they corroborate one another with a wrong offset.
+    candidates = {page: [page - 24] for page in range(30, 61)}
+    for page in range(44, 49):
+        candidates[page] = [page - 34]
+    result = resolve_printed_pages(candidates)
+    for page in range(44, 49):
+        assert result.get(page) == (page - 24, "inferred")
+    assert result[43] == (19, "verified") and result[49] == (25, "verified")
+
+
+def test_lone_reading_agreeing_with_anchors_on_both_sides_bridges_a_gap():
+    candidates = {page: [page - 24] for page in range(170, 192)}
+    candidates |= {201: [177], 209: [185], 214: [190], 215: [191]}
+    result = resolve_printed_pages(candidates)
+    assert result[201] == (177, "verified") and result[209] == (185, "verified")
+    assert result[195] == (171, "inferred") and result[212] == (188, "inferred")
+    # Without agreement on both sides a lone reading stays unverified.
+    alone = resolve_printed_pages({100: [76], 101: [77], 130: [90]})
+    assert 130 not in alone
+
+
+def test_isolated_readings_that_break_page_order_are_ignored():
+    candidates = {page: [page - 24] for page in range(30, 61)}
+    candidates[40] = [3]  # a figure label read as page number
+    candidates[41] = [3, 17]  # header and a stray digit on one page
+    result = resolve_printed_pages(candidates)
+    assert result[40] == (16, "inferred")
+    assert result[41] == (17, "verified")
+
+
 @needs_poppler
 def test_resume_retries_failed_pages_without_redoing_good_ones(
     kb, tmp_path, monkeypatch

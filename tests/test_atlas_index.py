@@ -83,6 +83,22 @@ def test_reindex_rebuilds_chunks_without_extracting_again(indexed, monkeypatch):
 
 
 @needs_poppler
+def test_reindex_recomputes_printed_pages_from_stored_readings(indexed):
+    kb, doc_id = indexed
+    with kb._connect() as db:
+        db.executemany(
+            "UPDATE pages SET ocr_candidate=? WHERE document_id=? AND page=?",
+            [(11, doc_id, 1), (12, doc_id, 2)],
+        )
+    kb.reindex(doc_id)
+    assert [(p["page"], p["printed_page"]) for p in kb.pages(doc_id)] == [
+        (1, 11),
+        (2, 12),
+    ]
+    assert {c["printed_source"] for c in kb.chunks(doc_id)} == {"verified"}
+
+
+@needs_poppler
 def test_remove_deletes_chunks_and_fts_rows(indexed):
     kb, doc_id = indexed
     kb.remove(doc_id)

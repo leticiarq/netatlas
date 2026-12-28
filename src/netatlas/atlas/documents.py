@@ -7,6 +7,7 @@ committed as it finishes, so an interrupted import resumes where it stopped.
 
 from __future__ import annotations
 
+import bisect
 import fcntl
 import hashlib
 import json
@@ -131,11 +132,16 @@ def resolve_printed_pages(
     implies the same physical−printed offset. Pages between two verified
     anchors with the same offset, no more than `max_gap` apart, are *inferred*.
     Everything else stays unknown: no number is guessed.
+
+    Readings are first reduced to the largest set whose printed numbers grow
+    with the physical page. OCR can misread a header digit the same way on
+    several consecutive pages (e.g. "16x" as "15x"); those readings agree with
+    each other, but they break the page order and are discarded here.
     """
-    offsets = {
-        page: {page - c for c in values if c >= 1}
-        for page, values in candidates.items()
-    }
+    ordered = _page_order(candidates)
+    offsets: dict[int, set[int]] = {}
+    for page, printed in ordered:
+        offsets.setdefault(page, set()).add(page - printed)
     verified: dict[int, int] = {}
     for page, own in offsets.items():
         for offset in sorted(own):
@@ -146,6 +152,19 @@ def resolve_printed_pages(
             ):
                 verified[page] = offset
                 break
+    # A lone reading is also verified when the nearest verified anchors on
+    # both sides, each within `max_gap`, imply the same offset.
+    anchors = sorted(verified)
+    for page, own in offsets.items():
+        if page in verified:
+            continue
+        index = bisect.bisect_left(anchors, page)
+        if 0 < index < len(anchors):
+            left, right = anchors[index - 1], anchors[index]
+            same = verified[left] == verified[right]
+            close = page - left <= max_gap and right - page <= max_gap
+            if same and close and verified[left] in own:
+                verified[page] = verified[left]
     result = {page: (page - off, "verified") for page, off in verified.items()}
     anchors = sorted(verified)
     for left, right in zip(anchors, anchors[1:], strict=False):
@@ -154,6 +173,41 @@ def resolve_printed_pages(
         for page in range(left + 1, right):
             result[page] = (page - verified[left], "inferred")
     return result
+
+
+def _page_order(candidates: dict[int, list[int]]) -> list[tuple[int, int]]:
+    """Longest chain of (page, printed) with printed strictly increasing.
+
+    At most one reading per page is kept: within a page, candidates are
+    visited in decreasing order, so two of them can never both extend a chain.
+    """
+    readings = sorted(
+        (
+            (page, c)
+            for page, values in candidates.items()
+            for c in set(values)
+            if c >= 1
+        ),
+        key=lambda r: (r[0], -r[1]),
+    )
+    tails: list[int] = []  # index of the reading ending the best chain per length
+    tail_values: list[int] = []  # printed number of those readings
+    previous: list[int | None] = []
+    for index, (_, printed) in enumerate(readings):
+        length = bisect.bisect_left(tail_values, printed)
+        previous.append(tails[length - 1] if length else None)
+        if length == len(tails):
+            tails.append(index)
+            tail_values.append(printed)
+        else:
+            tails[length] = index
+            tail_values[length] = printed
+    chain: list[tuple[int, int]] = []
+    cursor = tails[-1] if tails else None
+    while cursor is not None:
+        chain.append(readings[cursor])
+        cursor = previous[cursor]
+    return chain[::-1]
 
 
 class KnowledgeBase:
@@ -503,6 +557,17 @@ class KnowledgeBase:
             )
 
     def _finish_extraction(self, doc_id: str) -> None:
+        self._resolve_printed(doc_id)
+        with self._connect() as db:
+            # Indexing is a separate phase; until it runs, work remains.
+            db.execute(
+                "UPDATE documents SET status='pending', phase='index', "
+                "updated_at=? WHERE id=?",
+                (_now(), doc_id),
+            )
+
+    def _resolve_printed(self, doc_id: str) -> None:
+        """Recompute printed pages from the stored header readings (no OCR)."""
         with self._connect() as db:
             rows = db.execute(
                 "SELECT page, layer_candidate, ocr_candidate FROM pages "
@@ -523,12 +588,6 @@ class KnowledgeBase:
                 "UPDATE pages SET printed_page=?, printed_source=? "
                 "WHERE document_id=? AND page=?",
                 [(num, src, doc_id, page) for page, (num, src) in printed.items()],
-            )
-            # Indexing is a separate phase; until it runs, work remains.
-            db.execute(
-                "UPDATE documents SET status='pending', phase='index', "
-                "updated_at=? WHERE id=?",
-                (_now(), doc_id),
             )
 
     # -- built-in text sources --------------------------------------------
@@ -676,6 +735,7 @@ class KnowledgeBase:
                 row["page_count"] or 0
             ):
                 raise KnowledgeError("documento ainda não foi extraído")
+            self._resolve_printed(doc_id)
             self._index(doc_id)
         return self.get(doc_id)
 
