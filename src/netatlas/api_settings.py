@@ -22,6 +22,14 @@ class Settings(BaseModel):
     # default state_dir; otherwise a "knowledge" directory inside state_dir.
     knowledge_dir: Path | None = None
     atlas_enabled: bool = True
+    # Assistant mode (optional): a local Ollama only. Query mode works without it.
+    atlas_ai_enabled: bool = True
+    atlas_ollama_url: str = "http://127.0.0.1:11434"
+    atlas_model: str = "qwen3-vl:2b-instruct"
+    atlas_num_ctx: int = Field(default=4096, ge=2048, le=8192)
+    atlas_max_tokens: int = Field(default=600, ge=128, le=1024)
+    atlas_timeout: int = Field(default=240, ge=30, le=600)
+    atlas_keep_alive: str = Field(default="2m", pattern=r"^(0|[1-9][0-9]{0,3}[sm])$")
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)
     token: SecretStr = SecretStr("")
@@ -35,6 +43,10 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def validate_policy(self) -> Settings:
+        from netatlas.atlas.llm import local_model, local_url
+
+        self.atlas_ollama_url = local_url(self.atlas_ollama_url)
+        self.atlas_model = local_model(self.atlas_model)
         address = ipaddress.ip_address(self.host)
         if not address.is_loopback and not self.allow_remote:
             raise ValueError("bind remoto requer NETATLAS_ALLOW_REMOTE=true")

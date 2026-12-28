@@ -6,16 +6,20 @@ short excerpts only. Document ids are validated before any lookup.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Path
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.concurrency import run_in_threadpool
 
 from netatlas.api_schemas import Result
 from netatlas.atlas.cli import location
 from netatlas.atlas.documents import KnowledgeError
+from netatlas.atlas.rag import diagnostic_fields
 from netatlas.atlas.retrieval import QueryError, SearchFilters, search
 from netatlas.atlas.service import AtlasService, AtlasUnavailable, Busy
 from netatlas.atlas.tools import recommend
@@ -34,6 +38,17 @@ class SearchRequest(_Input):
     chapter: int | None = Field(default=None, ge=1, le=99)
     category: str | None = Field(default=None, max_length=50, pattern=r"^[a-z0-9-]+$")
     document_ids: list[HexId] | None = Field(default=None, max_length=20)
+
+
+class Diagnostic(_Input):
+    kind: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_-]+$")
+    data: dict[str, Any]
+
+
+class ChatRequest(_Input):
+    message: str = Field(min_length=1, max_length=500)
+    conversation_id: HexId | None = None
+    diagnostic: Diagnostic | None = None
 
 
 class EnabledRequest(_Input):
@@ -225,4 +240,71 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
             }
         )
 
+    # -- assistant mode ------------------------------------------------------
+    @router.get(
+        "/model", response_model=Result, summary="Disponibilidade do modelo local"
+    )
+    def model() -> Result:
+        return Result(data=get_service().model_status())
+
+    @router.post(
+        "/diagnostic/preview",
+        response_model=Result,
+        summary="Campos de um diagnóstico que seriam compartilhados com o Atlas",
+    )
+    def preview(body: Diagnostic) -> Result:
+        return Result(data=_shared(body))
+
+    @router.post(
+        "/chat",
+        summary="Modo assistente: resposta do modelo local com fontes verificadas",
+        response_class=StreamingResponse,
+    )
+    def chat(body: ChatRequest) -> StreamingResponse:
+        service = get_service()
+        try:
+            first, events = service.chat(
+                body.message,
+                conversation_id=body.conversation_id,
+                diagnostic=_shared(body.diagnostic) if body.diagnostic else None,
+            )
+        except AtlasUnavailable as exc:
+            raise HTTPException(503, str(exc)) from None
+        except Busy as exc:
+            raise HTTPException(409, str(exc)) from None
+
+        async def lines() -> Any:
+            try:
+                yield json.dumps(first, ensure_ascii=False) + "\n"
+                while True:
+                    event = await run_in_threadpool(next, events, None)
+                    if event is None:
+                        break
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+            finally:
+                # Client gone or stream finished: stop the model and free the
+                # lock (the generator's finally runs once it sees the cancel).
+                service.cancel_generation()
+                try:
+                    await run_in_threadpool(events.close)  # type: ignore[attr-defined]
+                except ValueError:
+                    pass  # still running in a worker; it stops at the next token
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+    @router.post("/chat/cancel", response_model=Result, summary="Cancelar a resposta")
+    def cancel_chat() -> Result:
+        return Result(data={"cancelled": get_service().cancel_generation()})
+
+    @router.delete("/conversations/{conversation_id}", response_model=Result)
+    def forget(conversation_id: DocumentId) -> Result:
+        return Result(
+            data={"removed": get_service().conversations.drop(conversation_id)}
+        )
+
     return router
+
+
+def _shared(diagnostic: Diagnostic | None) -> dict[str, Any]:
+    assert diagnostic is not None
+    return {"kind": diagnostic.kind, "data": diagnostic_fields(diagnostic.data) or {}}

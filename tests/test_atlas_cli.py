@@ -114,3 +114,42 @@ def test_knowledge_path_defaults(tmp_path):
     assert custom.knowledge_path == tmp_path / "state" / "knowledge"
     explicit = Settings(token=token, knowledge_dir=tmp_path / "kb")
     assert explicit.knowledge_path == tmp_path / "kb"
+
+
+@pytest.mark.parametrize(
+    "extra, message",
+    [
+        (["--ollama-url", "http://192.168.1.20:11434"], "somente local"),
+        (["--model", "gpt-oss:120b-cloud"], "remoto"),
+    ],
+)
+def test_ask_refuses_remote_models_before_any_request(tmp_path, capsys, extra, message):
+    with pytest.raises(SystemExit):
+        cli.main(
+            ["knowledge", "--dir", str(tmp_path / "kb"), "ask", "O que é ARP?", *extra]
+        )
+    assert message in capsys.readouterr().err
+
+
+def test_ask_uses_the_local_model_and_returns_verified_references(
+    tmp_path, capsys, monkeypatch
+):
+    from test_atlas_chat_api import FakeClient
+
+    from netatlas.atlas import cli as atlas_cli
+
+    fake = FakeClient(answer="O ARP mapeia endereços [fonte-01].")
+    monkeypatch.setattr(atlas_cli, "_client", lambda args: fake)
+    base = str(tmp_path / "kb")
+    run(capsys, "knowledge", "--dir", base, "sync")
+    result = run(
+        capsys, "knowledge", "--dir", base, "ask", "Como funciona o ARP?",
+        "--then", "Dê um exemplo cotidiano.",
+    )  # fmt: skip
+    assert [r["message"] for r in result] == [
+        "Como funciona o ARP?",
+        "Dê um exemplo cotidiano.",
+    ]
+    assert result[0]["references"][0]["id"] == "fonte-01"
+    assert result[1]["conversation_id"] == result[0]["conversation_id"]
+    assert fake.unloaded == 1

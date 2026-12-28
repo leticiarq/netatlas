@@ -51,6 +51,7 @@ from netatlas.api_schemas import (
 )
 from netatlas.api_settings import Settings
 from netatlas.atlas.api import build_router as build_atlas_router
+from netatlas.atlas.llm import OllamaClient
 from netatlas.atlas.service import AtlasService
 from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
@@ -334,8 +335,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with locked(settings.state_dir / "server"):
             app.state.backend = Backend(settings, store)
             # Optional assistant: its failures are reported, never fatal.
+            client = (
+                OllamaClient(
+                    url=settings.atlas_ollama_url,
+                    model=settings.atlas_model,
+                    num_ctx=settings.atlas_num_ctx,
+                    max_tokens=settings.atlas_max_tokens,
+                    timeout=settings.atlas_timeout,
+                    keep_alive=settings.atlas_keep_alive,
+                )
+                if settings.atlas_enabled and settings.atlas_ai_enabled
+                else None
+            )
             app.state.atlas = AtlasService(
-                settings.knowledge_path, enabled=settings.atlas_enabled
+                settings.knowledge_path, enabled=settings.atlas_enabled, client=client
             )
             yield
 

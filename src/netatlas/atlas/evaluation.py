@@ -50,6 +50,171 @@ QUESTIONS: tuple[Question, ...] = (
 )
 
 
+# Natural-language variants (synonyms, paraphrases, English, no accents).
+# Recorded after the first evaluation; never used to tune the search.
+VARIANTS: tuple[Question, ...] = (
+    Question("Quem são os sistemas finais e o que forma a Internet?", ("1.1",)),
+    Question(
+        "Por que a internet usa comutação de pacotes em vez de circuitos?", ("1.3",)
+    ),
+    Question("Como os cabeçalhos são adicionados em cada camada?", ("1.5",)),
+    Question("Quando usar UDP em vez de TCP?", ("3.1", "3.3")),
+    Question("Como o TCP estabelece uma conexão com SYN, SYNACK e ACK?", ("3.5.6",)),
+    Question(
+        "O que acontece quando o receptor não dá conta do volume de dados enviado?",
+        ("3.5.5",),
+    ),
+    Question(
+        "Como o TCP reage à perda de pacotes numa rede congestionada?", ("3.7", "3.6")
+    ),
+    Question("Temporizador e reenvio de segmentos perdidos", ("3.4", "3.5.4")),
+    Question("Como o nome de um site vira um endereço IP?", ("2.5",)),
+    Question(
+        "Como um computador obtém endereço IP automaticamente ao entrar na rede?",
+        ("4.4.2",),
+    ),
+    Question(
+        "Como o roteador decide para qual saída enviar um datagrama?",
+        ("4.1", "4.2", "4.3"),
+    ),
+    Question("Como descobrir o endereço MAC a partir do endereço IP?", ("5.4.1",)),
+    Question("Notação a.b.c.d/x e prefixos de rede", ("4.4.2",)),
+    Question(
+        "Como vários dispositivos de casa compartilham um único IP público?", ("4.4.2",)
+    ),
+    Question("Atraso de propagação versus atraso de transmissão", ("1.4",)),
+    Question("Redes locais virtuais em comutadores", ("5.4.4",)),
+    Question("Go-Back-N e repetição seletiva", ("3.4.3", "3.4.4")),
+    Question("Algoritmo de roteamento de estado de enlace", ("4.5.1",)),
+    Question("Vetor de distâncias e o problema da contagem ao infinito", ("4.5.2",)),
+    Question("Como proteger uma conexão TCP com SSL?", ("8.6",)),
+    Question("TCP congestion control slow start", ("3.7",)),
+    Question("comutacao de pacotes x comutacao de circuitos", ("1.3",)),
+    Question("Para que serve o ICMP?", ("4.4.3",)),
+    Question("Diferença entre IPv4 e IPv6", ("4.4.4",)),
+    Question("Como funciona o quadro Ethernet?", ("5.4.2",)),
+    Question("O que é um firewall?", ("8.9",)),
+    Question("Quais são as camadas da pilha de protocolos da Internet?", ("1.5",)),
+    Question("HTTP persistente e não persistente", ("2.2",)),
+)
+
+# Written before the assistant-mode evaluation and never used to adjust the
+# search or the rewrite prompt (whose examples avoid these topics).
+UNSEEN: tuple[Question, ...] = (
+    Question(
+        "Por que meu download fica lento quando muita gente usa a rede ao mesmo tempo?",
+        ("1.4", "3.6", "3.7"),
+    ),
+    Question("Como o remetente percebe que um pacote se perdeu?", ("3.4", "3.5.4")),
+    Question(
+        "Como garantir que os dados não foram alterados no caminho?",
+        ("5.2", "3.3.2", "8.3"),
+    ),
+    Question(
+        "Como dois computadores na mesma rede local transmitem sem colidir?", ("5.3",)
+    ),
+    Question(
+        "Por que o Wi-Fi precisa de confirmações que o cabo não precisa?", ("6.3",)
+    ),
+    Question(
+        "O que acontece com a conexão do celular quando ele troca de antena?",
+        ("6.5", "6.6", "6.7"),
+    ),
+    Question(
+        "Como um roteador da borda anuncia rotas para outras redes da Internet?",
+        ("4.6.3",),
+    ),
+    Question(
+        "Como trocar segredos com alguém sem nunca ter combinado uma senha antes?",
+        ("8.2",),
+    ),
+    Question(
+        "Como provar que uma mensagem foi mesmo escrita por quem diz tê-la enviado?",
+        ("8.3",),
+    ),
+    Question(
+        "Por que vídeos ao vivo esperam um pouco antes de começar a tocar?", ("7.2",)
+    ),
+    Question(
+        "Como compartilhar arquivos diretamente entre computadores "
+        "sem servidor central?",
+        ("2.6",),
+    ),
+    Question(
+        "O que um comutador faz quando ainda não sabe em qual porta está o destino?",
+        ("5.4.3",),
+    ),
+    Question("Quanto tempo leva para um bit atravessar um cabo de 1000 km?", ("1.4",)),
+    Question(
+        "Por que dividir uma mensagem grande em pacotes menores?", ("1.3", "4.4.1")
+    ),
+    Question("Como o navegador lembra que eu já fiz login num site?", ("2.2.4",)),
+    Question("Como a rede sem fio protege os dados que passam pelo ar?", ("8.8",)),
+    Question(
+        "Quem decide o caminho que um pacote percorre na Internet?",
+        ("4.1", "4.5", "4.6"),
+    ),
+)
+
+# Written after the first rewrite comparison (which used the sets above) and
+# before any change to the rewrite policy: judges such changes.
+VALIDATION: tuple[Question, ...] = (
+    Question(
+        "Por que às vezes o navegador avisa que o certificado do site é inválido?",
+        ("8.6", "8.3"),
+    ),
+    Question(
+        "O que impede que um pacote fique circulando para sempre na rede?", ("4.4.1",)
+    ),
+    Question(
+        "Por que a fibra óptica permite velocidades maiores que o fio de cobre?",
+        ("1.2",),
+    ),
+    Question(
+        "Como os dados voltam a ser montados na ordem certa no destino?",
+        ("3.5.2", "3.4"),
+    ),
+    Question(
+        "Como uma ligação pela internet lida com atrasos que variam o tempo todo?",
+        ("7.3",),
+    ),
+    Question(
+        "O que acontece quando dois roteadores têm informações contraditórias "
+        "sobre um caminho?",
+        ("4.5.2",),
+    ),
+    Question(
+        "Por que redes domésticas usam endereços que começam com 192.168?", ("4.4.2",)
+    ),
+    Question(
+        "Como o computador encontra o roteador de saída da rede local?",
+        ("5.4.1", "4.4.2"),
+    ),
+    Question(
+        "Como impedir que estranhos acessem a rede da empresa pela internet?", ("8.9",)
+    ),
+    Question(
+        "Por que enviar um arquivo enorme não trava a rede para os outros usuários?",
+        ("3.7", "1.3"),
+    ),
+    Question(
+        "Como o servidor de um site aguenta milhares de visitantes?",
+        ("2.2", "2.6", "7.2"),
+    ),
+    Question(
+        "Por que a chamada de vídeo fica picotada quando a rede está ruim?",
+        ("7.1", "7.3"),
+    ),
+)
+
+SETS = {
+    "base": QUESTIONS,
+    "variantes": VARIANTS,
+    "novas": UNSEEN,
+    "validacao": VALIDATION,
+}
+
+
 def table_of_contents(kb: Any, doc_id: str) -> dict[str, int]:
     """Section number → printed start page, read from the book's own TOC pages."""
     toc: dict[str, int] = {}
@@ -78,6 +243,73 @@ def section_range(toc: dict[str, int], number: str) -> tuple[int, int] | None:
     start = toc[number]
     later = [toc[n] for n in ordered[ordered.index(number) + 1 :] if toc[n] >= start]
     return start, (min(later) if later else start + 60)
+
+
+def _relevant(number: str | None, wanted: tuple[str, ...]) -> bool:
+    number = number or ""
+    return any(number == s or number.startswith(s + ".") for s in wanted)
+
+
+def compare_rewrite(
+    kb: Any,
+    doc_id: str,
+    client: Any,
+    *,
+    sets: tuple[str, ...] = ("base", "variantes", "novas"),
+) -> dict[str, Any]:
+    """Lexical search vs. search with the local-model rewrite, per question.
+
+    Uses the same limits as the assistant (rag.SOURCE_LIMIT/SOURCE_TOKENS).
+    Metadata only: sections, pages, terms and timings; no book text.
+    """
+    from netatlas.atlas import rag
+
+    rows = []
+    for name in sets:
+        for question in SETS[name]:
+            plain = rag.retrieve(kb, question.text, topic=None, client=None)
+            with_ai = rag.retrieve(kb, question.text, topic=None, client=client)
+
+            def first(
+                hits: list[Any], wanted: tuple[str, ...] = question.sections
+            ) -> Any:
+                for rank, hit in enumerate(hits, 1):
+                    if hit.document_id == doc_id and _relevant(
+                        hit.subsection or hit.section, wanted
+                    ):
+                        return rank
+                return None
+
+            def listed(hits: list[Any]) -> list[dict[str, Any]]:
+                return [
+                    {
+                        "source": "livro" if h.document_id == doc_id else "netatlas",
+                        "section": h.subsection or h.section,
+                        "title": h.heading[:80] if h.document_id != doc_id else None,
+                        "pdf_pages": [h.page_start, h.page_end],
+                        "printed": [h.printed_start, h.printed_source],
+                    }
+                    for h in hits
+                ]
+
+            rows.append(
+                {
+                    "set": name,
+                    "question": question.text,
+                    "expected": list(question.sections),
+                    "insufficient": plain.original_reasons,
+                    "rewrite_terms": with_ai.rewrite_terms,
+                    "original": listed(plain.sources),
+                    "original_first_relevant": first(plain.sources),
+                    "with_rewrite": listed(with_ai.sources),
+                    "with_rewrite_first_relevant": first(with_ai.sources),
+                    "timings": {k: round(v, 3) for k, v in with_ai.timings.items()},
+                    "rewrite_usage": with_ai.rewrite_usage.public()
+                    if with_ai.rewrite_usage
+                    else None,
+                }
+            )
+    return {"questions": rows}
 
 
 def evaluate(

@@ -9,12 +9,14 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
 
-from netatlas.atlas import catalog
+from netatlas.atlas import catalog, rag
 from netatlas.atlas.documents import KnowledgeBase, KnowledgeError
+from netatlas.atlas.llm import Cancelled, ModelUnavailable, OllamaClient
 
 LOG = logging.getLogger("netatlas.atlas")
 
@@ -28,10 +30,20 @@ class Busy(Exception):
 
 
 class AtlasService:
-    def __init__(self, directory: Path, *, enabled: bool = True) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        enabled: bool = True,
+        client: OllamaClient | None = None,
+    ) -> None:
         self.enabled = enabled
         self.kb: KnowledgeBase | None = None
         self.error: str | None = None
+        # Assistant mode: None means query mode only (no model configured).
+        self.client = client
+        self.conversations = rag.Conversations()
+        self.generation: Event | None = None
         # OCR/indexing and model generation never run at the same time.
         self.heavy = Lock()
         self.cancel = Event()
@@ -73,6 +85,8 @@ class AtlasService:
                 raise Busy("já existe um processamento em andamento")
             if not self.heavy.acquire(blocking=False):
                 raise Busy("o modelo está gerando uma resposta; tente novamente")
+            if self.client is not None:
+                self.client.unload()  # OCR and the model never share the memory
             self.cancel.clear()
             self.job = {
                 "document_id": doc_id,
@@ -118,3 +132,73 @@ class AtlasService:
 
     def status_job(self) -> dict[str, Any] | None:
         return dict(self.job) if self.job else None
+
+    # -- assistant mode (local model) -----------------------------------------
+    def model_status(self) -> dict[str, Any]:
+        if self.client is None:
+            return {"available": False, "reason": "modo assistente desativado"}
+        return self.client.status()
+
+    def chat(
+        self,
+        message: str,
+        *,
+        conversation_id: str | None,
+        diagnostic: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], Iterator[dict[str, Any]]]:
+        """One generation at a time; never alongside OCR or indexing.
+
+        Raises Busy or AtlasUnavailable before the first event; later failures
+        become an "error" event so the stream always ends cleanly. Returns the
+        first event and the started generator, whose ``finally`` releases the
+        lock even when the client goes away before reading anything else.
+        """
+        kb = self.require()
+        if self.client is None:
+            raise AtlasUnavailable("modo assistente desativado; use o modo consulta")
+        if not self.heavy.acquire(blocking=False):
+            raise Busy("o Atlas está ocupado com outra resposta ou um processamento")
+        cancel = Event()
+        self.generation = cancel
+        conversation = self.conversations.get_or_create(conversation_id)
+        events = self._chat(kb, conversation, message, diagnostic, cancel)
+        return next(events), events
+
+    def _chat(
+        self,
+        kb: KnowledgeBase,
+        conversation: rag.Conversation,
+        message: str,
+        diagnostic: dict[str, Any] | None,
+        cancel: Event,
+    ) -> Iterator[dict[str, Any]]:
+        assert self.client is not None
+        try:
+            yield {"type": "start", "conversation_id": conversation.id}
+            yield from rag.answer_events(
+                kb,
+                self.client,
+                conversation,
+                message,
+                diagnostic=diagnostic,
+                cancel=cancel,
+            )
+        except Cancelled:
+            yield {"type": "cancelled", "message": "resposta cancelada"}
+        except ModelUnavailable as exc:
+            yield {"type": "error", "message": str(exc)}
+        except TimeoutError:
+            yield {"type": "error", "message": "tempo limite do modelo esgotado"}
+        except Exception as exc:  # noqa: BLE001 - the stream must end cleanly
+            LOG.error("atlas_chat_failed category=%s", type(exc).__name__)
+            yield {"type": "error", "message": "falha interna ao gerar a resposta"}
+        finally:
+            self.generation = None
+            self.heavy.release()
+
+    def cancel_generation(self) -> bool:
+        current = self.generation
+        if current is None:
+            return False
+        current.set()
+        return True

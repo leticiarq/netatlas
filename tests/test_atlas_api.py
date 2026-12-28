@@ -30,7 +30,13 @@ def settings(monkeypatch, tmp_path):
 
     monkeypatch.setattr(socket, "socket", unix_only)
     monkeypatch.setattr(api.os, "geteuid", lambda: 1000)
-    return Settings(state_dir=tmp_path / "state", token=TOKEN, requests_per_minute=600)
+    # No local model in these tests: chat tests inject a scripted fake.
+    return Settings(
+        state_dir=tmp_path / "state",
+        token=TOKEN,
+        requests_per_minute=600,
+        atlas_ai_enabled=False,
+    )
 
 
 def make_client(settings):

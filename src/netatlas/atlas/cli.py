@@ -11,8 +11,14 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
-from netatlas.atlas import catalog
+from netatlas.atlas import catalog, rag
 from netatlas.atlas.documents import DocumentMeta, KnowledgeBase, KnowledgeError
+from netatlas.atlas.llm import (
+    DEFAULT_MODEL,
+    DEFAULT_URL,
+    ModelUnavailable,
+    OllamaClient,
+)
 from netatlas.atlas.retrieval import QueryError, SearchFilters, search
 
 
@@ -58,6 +64,19 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     find.add_argument("--chapter", type=int)
     find.add_argument("--category")
     find.add_argument("--document", action="append", dest="documents")
+    ask = actions.add_parser(
+        "ask", help="modo assistente: resposta do Ollama local com fontes verificadas"
+    )
+    ask.add_argument("question", metavar="PERGUNTA")
+    ask.add_argument(
+        "--then",
+        action="append",
+        default=[],
+        metavar="MENSAGEM",
+        help="pergunta de acompanhamento na mesma conversa (repetível)",
+    )
+    ask.add_argument("--model", default=DEFAULT_MODEL)
+    ask.add_argument("--ollama-url", default=DEFAULT_URL)
     for name, text in (
         ("status", "estado, páginas e erros de um documento"),
         ("process", "extrair/retomar o processamento (uma página por vez)"),
@@ -74,6 +93,14 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
             action.add_argument(
                 "--yes", action="store_true", help="confirmar sem perguntar"
             )
+        if name == "evaluate":
+            action.add_argument(
+                "--rewrite",
+                action="store_true",
+                help="comparar com a reformulação pelo modelo local (requer Ollama)",
+            )
+            action.add_argument("--model", default=DEFAULT_MODEL)
+            action.add_argument("--ollama-url", default=DEFAULT_URL)
 
 
 def _summary(kb: KnowledgeBase, doc_id: str) -> dict[str, Any]:
@@ -137,6 +164,54 @@ def _search(kb: KnowledgeBase, args: argparse.Namespace) -> list[dict[str, Any]]
     ]
 
 
+def _client(args: argparse.Namespace) -> OllamaClient:
+    try:
+        client = OllamaClient(url=args.ollama_url, model=args.model)
+    except ValueError as exc:
+        raise KnowledgeError(str(exc)) from None
+    status = client.status()
+    if not status["available"]:
+        raise KnowledgeError(status["reason"])
+    return client
+
+
+def _ask(kb: KnowledgeBase, args: argparse.Namespace) -> list[dict[str, Any]]:
+    """Answer in the terminal; tokens go to stderr, the result to stdout as JSON."""
+    client = _client(args)
+    conversation = rag.Conversations().get_or_create(None)
+    results = []
+    try:
+        for message in [args.question, *args.then]:
+            print(f"\n> {message}", file=sys.stderr)
+            done: dict[str, Any] = {}
+            sources: list[Any] = []
+            for event in rag.answer_events(kb, client, conversation, message):
+                if event["type"] == "token":
+                    print(event["text"], end="", file=sys.stderr, flush=True)
+                elif event["type"] == "retrieval":
+                    sources = event["sources"]
+                    reasons = event["insufficient"]
+                elif event["type"] == "done":
+                    done = event
+            print(file=sys.stderr)
+            results.append(
+                {
+                    "message": message,
+                    "insufficient": reasons,
+                    "references": [
+                        s for s in sources if s["id"] in done.get("citations", [])
+                    ],
+                    "retrieved": sources,
+                    **{k: v for k, v in done.items() if k != "type"},
+                }
+            )
+    except (ModelUnavailable, TimeoutError) as exc:
+        raise KnowledgeError(str(exc)) from None
+    finally:
+        client.unload()
+    return results
+
+
 def _process(kb: KnowledgeBase, doc_id: str) -> dict[str, Any]:
     """Run at low priority; the first Ctrl-C pauses after the current page."""
     os.nice(10)
@@ -172,6 +247,7 @@ def run(args: argparse.Namespace) -> object:
         "sync",
         "evaluate",
         "structure",
+        "ask",
     }:
         recovered = kb.recover_interrupted()
         if recovered:
@@ -201,10 +277,14 @@ def run(args: argparse.Namespace) -> object:
     if action == "reindex":
         return kb.reindex(args.id)
     if action == "evaluate":
-        from netatlas.atlas.evaluation import evaluate
+        from netatlas.atlas.evaluation import compare_rewrite, evaluate
 
         kb.get(args.id)
+        if args.rewrite:
+            return compare_rewrite(kb, args.id, _client(args))
         return evaluate(kb, args.id)
+    if action == "ask":
+        return _ask(kb, args)
     if action == "structure":
         from netatlas.atlas.evaluation import structure_report
 
