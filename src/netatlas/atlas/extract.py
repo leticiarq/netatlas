@@ -205,3 +205,37 @@ def printed_page_candidate(text: str) -> int | None:
         ):
             return int(line.strip())
     return None
+
+
+_VOWEL = re.compile(r"[aeiouyáéíóúâêôãõàAEIOUYÁÉÍÓÚÂÊÔÃÕÀ]")
+_ACRONYM = re.compile(r"^[A-Z]{2,8}\d*[a-z]?$")
+_STRIP = ".,;:!?()[]\"'«»“”"
+_DEBRIS_MARK = re.compile(r"[\[\]{}|\\~^]")
+
+
+def _wordlike(token: str) -> bool:
+    core = token.strip(_STRIP)
+    if not core:
+        return False
+    if core[0].isdigit() or _ACRONYM.match(core):
+        return True
+    return (
+        len(core) >= 2 and bool(_VOWEL.search(core)) and any(c.isalpha() for c in core)
+    )
+
+
+def is_debris_line(line: str) -> bool:
+    """Recognize OCR debris from figures and equations with high confidence.
+
+    Only lines that are mostly non-words, or that carry bracket/pipe marks and
+    no real word, qualify. Garbled lines that still look like words (common
+    in equations) are not debris: callers keep them and flag the content.
+    """
+    tokens = line.split()
+    if not tokens:
+        return False
+    words = [t for t in tokens if _wordlike(t)]
+    if len(words) / len(tokens) < 0.5:
+        return True
+    long_word = any(len(t.strip(_STRIP)) >= 3 and _VOWEL.search(t) for t in tokens)
+    return bool(_DEBRIS_MARK.search(line)) and not long_word

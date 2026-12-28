@@ -57,6 +57,43 @@ CREATE TABLE IF NOT EXISTS pages (
     seconds REAL NOT NULL DEFAULT 0,
     PRIMARY KEY (document_id, page)
 );
+CREATE TABLE IF NOT EXISTS chunks (
+    id INTEGER PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    heading TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    tokens INTEGER NOT NULL,
+    page_start INTEGER,
+    page_end INTEGER,
+    printed_start INTEGER,
+    printed_end INTEGER,
+    printed_source TEXT CHECK (printed_source IN ('verified', 'inferred')),
+    chapter INTEGER,
+    chapter_title TEXT,
+    section TEXT,
+    section_title TEXT,
+    subsection TEXT,
+    subsection_title TEXT,
+    flags TEXT NOT NULL DEFAULT '[]',
+    unreadable_lines INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (document_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS chunks_by_document ON chunks (document_id, chapter);
+-- External-content FTS5: the text is stored once, in `chunks`.
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+    heading, text,
+    content='chunks', content_rowid='id',
+    tokenize="unicode61 remove_diacritics 2"
+);
+CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+    INSERT INTO chunks_fts(rowid, heading, text)
+    VALUES (new.id, new.heading, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+    INSERT INTO chunks_fts(chunks_fts, rowid, heading, text)
+    VALUES ('delete', old.id, old.heading, old.text);
+END;
 """
 
 
@@ -104,7 +141,22 @@ def connect(database: Path) -> Iterator[sqlite3.Connection]:
         db.close()
 
 
+def fts5_available() -> bool:
+    """FTS5 is compiled into most SQLite builds, but this is checked, not assumed."""
+    try:
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute("CREATE VIRTUAL TABLE probe USING fts5(x)")
+        finally:
+            db.close()
+    except sqlite3.OperationalError:
+        return False
+    return True
+
+
 def initialize(database: Path) -> None:
+    if not fts5_available():
+        raise ValueError("SQLite sem FTS5: a base de conhecimento requer FTS5")
     private_file(database)
     with connect(database) as db:
         version = db.execute("PRAGMA user_version").fetchone()[0]

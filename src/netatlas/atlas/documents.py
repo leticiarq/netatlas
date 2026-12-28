@@ -23,12 +23,11 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
-from netatlas.atlas import extract, store
+from netatlas.atlas import chunking, extract, store
 
 DEFAULT_MAX_BYTES = 256 * 1024 * 1024
 _ID = re.compile(r"^[0-9a-f]{32}$")
 _TEXT_FIELD = re.compile(r"^[^\x00-\x1f\x7f]*$")
-_WORD = re.compile(r"^[A-Za-zÀ-ÿ]{2,}[.,;:)]?$|^\d+([.,]\d+)?[.,;:)%]?$")
 PUBLIC_FIELDS = (
     "id",
     "kind",
@@ -90,13 +89,8 @@ def _now() -> str:
 
 
 def noise_lines(text: str) -> int:
-    """Count lines where most tokens are not words or numbers (figures, equations)."""
-    count = 0
-    for line in text.splitlines():
-        tokens = line.split()
-        if tokens and sum(1 for t in tokens if _WORD.match(t)) / len(tokens) < 0.5:
-            count += 1
-    return count
+    """Count OCR debris lines (figures, equations) in a page."""
+    return sum(1 for line in text.splitlines() if extract.is_debris_line(line))
 
 
 def resolve_printed_pages(
@@ -365,6 +359,7 @@ class KnowledgeBase:
         with self.worker_lock():
             with self._connect() as db:
                 self._row(db, doc_id)
+                db.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
                 db.execute("DELETE FROM pages WHERE document_id=?", (doc_id,))
                 db.execute(
                     "UPDATE documents SET status='removed', enabled=0, phase=NULL, "
@@ -416,6 +411,7 @@ class KnowledgeBase:
                 if progress is not None:
                     progress(len(done), total)
             self._finish_extraction(doc_id)
+            self._index(doc_id)
             return self.get(doc_id)
 
     def _extract_page(self, doc_id: str, path: Path, page: int, ocr: bool) -> None:
@@ -505,6 +501,136 @@ class KnowledgeBase:
                 "updated_at=? WHERE id=?",
                 (_now(), doc_id),
             )
+
+    # -- indexing ----------------------------------------------------------
+    def reindex(self, doc_id: str) -> dict[str, Any]:
+        """Rebuild chunks from stored pages; never extracts or OCRs again."""
+        with self.worker_lock():
+            row = self.get(doc_id)
+            if row["status"] == "removed" or row["pages_done"] < (
+                row["page_count"] or 0
+            ):
+                raise KnowledgeError("documento ainda não foi extraído")
+            self._index(doc_id)
+        return self.get(doc_id)
+
+    def _index(self, doc_id: str) -> None:
+        started = time.monotonic()
+        with self._connect() as db:
+            db.execute(
+                "UPDATE documents SET status='processing', phase='index', "
+                "updated_at=? WHERE id=?",
+                (_now(), doc_id),
+            )
+            rows = db.execute(
+                "SELECT page, text, status, method, printed_page, printed_source "
+                "FROM pages WHERE document_id=? ORDER BY page",
+                (doc_id,),
+            ).fetchall()
+        usable = [r for r in rows if r["status"] in {"ok", "sparse"}]
+        failed = sum(1 for r in rows if r["status"] == "failed")
+        garbled = sum(1 for r in rows if r["status"] == "garbled")
+        pages = [
+            chunking.Page(
+                r["page"],
+                r["text"],
+                r["printed_page"],
+                r["printed_source"],
+                r["method"],
+            )
+            for r in usable
+        ]
+        chunks = chunking.chunk_pages(pages)
+        problems = []
+        if failed:
+            problems.append(f"{failed} página(s) com falha de extração")
+        if garbled:
+            problems.append(f"{garbled} página(s) sem texto confiável (OCR ausente)")
+        with self._connect() as db:
+            db.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
+            db.executemany(
+                "INSERT INTO chunks (document_id, ordinal, heading, text, tokens, "
+                "page_start, page_end, printed_start, printed_end, printed_source, "
+                "chapter, chapter_title, section, section_title, subsection, "
+                "subsection_title, flags, unreadable_lines) VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        doc_id,
+                        ordinal,
+                        c.heading,
+                        c.text,
+                        c.tokens,
+                        c.page_start,
+                        c.page_end,
+                        c.printed_start,
+                        c.printed_end,
+                        c.printed_source,
+                        c.chapter,
+                        c.chapter_title,
+                        c.section,
+                        c.section_title,
+                        c.subsection,
+                        c.subsection_title,
+                        json.dumps(sorted(c.flags)),
+                        c.unreadable_lines,
+                    )
+                    for ordinal, c in enumerate(chunks)
+                ],
+            )
+            db.execute(
+                "UPDATE documents SET status=?, phase=NULL, error=?, chunk_count=?, "
+                "index_seconds=?, indexed_at=?, updated_at=? WHERE id=?",
+                (
+                    "partial" if problems else "indexed",
+                    "; ".join(problems) or None,
+                    len(chunks),
+                    round(time.monotonic() - started, 3),
+                    _now(),
+                    _now(),
+                    doc_id,
+                ),
+            )
+
+    def chunks(self, doc_id: str) -> list[dict[str, Any]]:
+        """Chunk metadata for inspection; text stays in the private database."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT ordinal, heading, tokens, page_start, page_end, "
+                "printed_start, printed_end, printed_source, chapter, "
+                "chapter_title, section, section_title, subsection, "
+                "subsection_title, flags, unreadable_lines FROM chunks "
+                "WHERE document_id=? ORDER BY ordinal",
+                (self._check_id(doc_id),),
+            ).fetchall()
+        return [dict(row) | {"flags": json.loads(row["flags"])} for row in rows]
+
+    def clear_index(self) -> None:
+        """Drop every chunk; extracted pages stay, so reindexing needs no OCR."""
+        with self.worker_lock():
+            with self._connect() as db:
+                db.execute("DELETE FROM chunks")
+                db.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+                db.execute(
+                    "UPDATE documents SET status='pending', phase='index', "
+                    "chunk_count=0, indexed_at=NULL, updated_at=? "
+                    "WHERE status IN ('indexed', 'partial')",
+                    (_now(),),
+                )
+
+    def check_index(self) -> dict[str, Any]:
+        """Run FTS5's integrity check against the content table."""
+        with self._connect() as db:
+            try:
+                db.execute(
+                    "INSERT INTO chunks_fts(chunks_fts, rank) "
+                    "VALUES ('integrity-check', 1)"
+                )
+                ok = True
+            except store.sqlite3.DatabaseError:
+                ok = False
+            total = db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        return {"ok": ok, "chunks": total}
 
     def _pause(self, doc_id: str) -> dict[str, Any]:
         with self._connect() as db:
