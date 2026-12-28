@@ -1,0 +1,525 @@
+"""Private document management: import, page extraction with checkpoints, removal.
+
+Imported files are untrusted. The original is never modified; a private copy
+named by an internal id is processed one page at a time. Every page is
+committed as it finishes, so an interrupted import resumes where it stopped.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Event
+from typing import Any
+
+from netatlas.atlas import extract, store
+
+DEFAULT_MAX_BYTES = 256 * 1024 * 1024
+_ID = re.compile(r"^[0-9a-f]{32}$")
+_TEXT_FIELD = re.compile(r"^[^\x00-\x1f\x7f]*$")
+_WORD = re.compile(r"^[A-Za-zÀ-ÿ]{2,}[.,;:)]?$|^\d+([.,]\d+)?[.,;:)%]?$")
+PUBLIC_FIELDS = (
+    "id",
+    "kind",
+    "title",
+    "authors",
+    "edition",
+    "language",
+    "category",
+    "priority",
+    "enabled",
+    "status",
+    "phase",
+    "error",
+    "size_bytes",
+    "page_count",
+    "pages_done",
+    "chunk_count",
+    "extract_seconds",
+    "index_seconds",
+    "imported_at",
+    "updated_at",
+    "indexed_at",
+)
+
+
+class KnowledgeError(Exception):
+    """A knowledge-base operation failed; the message is safe to show."""
+
+
+@dataclass(frozen=True)
+class DocumentMeta:
+    title: str
+    authors: tuple[str, ...]
+    edition: str | None
+    language: str
+    category: str
+    priority: int
+
+    def validate(self) -> None:
+        texts = [self.title, self.language, self.category, *self.authors]
+        if self.edition is not None:
+            texts.append(self.edition)
+        if not self.title.strip() or len(self.title) > 300:
+            raise KnowledgeError("título obrigatório, até 300 caracteres")
+        if len(self.authors) > 20 or any(len(a) > 200 for a in self.authors):
+            raise KnowledgeError("até 20 autores com até 200 caracteres")
+        if self.edition is not None and len(self.edition) > 50:
+            raise KnowledgeError("edição com até 50 caracteres")
+        if not 2 <= len(self.language) <= 20 or not 1 <= len(self.category) <= 50:
+            raise KnowledgeError("idioma ou categoria inválidos")
+        if type(self.priority) is not int or not 0 <= self.priority <= 100:
+            raise KnowledgeError("prioridade deve estar entre 0 e 100")
+        if any(not _TEXT_FIELD.match(t) for t in texts):
+            raise KnowledgeError("metadados não podem conter caracteres de controle")
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def noise_lines(text: str) -> int:
+    """Count lines where most tokens are not words or numbers (figures, equations)."""
+    count = 0
+    for line in text.splitlines():
+        tokens = line.split()
+        if tokens and sum(1 for t in tokens if _WORD.match(t)) / len(tokens) < 0.5:
+            count += 1
+    return count
+
+
+def resolve_printed_pages(
+    candidates: dict[int, list[int]], *, window: int = 3, max_gap: int = 20
+) -> dict[int, tuple[int, str]]:
+    """Map physical pages to printed numbers using only corroborated evidence.
+
+    A header reading is *verified* when another reading within `window` pages
+    implies the same physical−printed offset. Pages between two verified
+    anchors with the same offset, no more than `max_gap` apart, are *inferred*.
+    Everything else stays unknown: no number is guessed.
+    """
+    offsets = {
+        page: {page - c for c in values if c >= 1}
+        for page, values in candidates.items()
+    }
+    verified: dict[int, int] = {}
+    for page, own in offsets.items():
+        for offset in sorted(own):
+            if any(
+                offset in offsets.get(other, ())
+                for other in range(page - window, page + window + 1)
+                if other != page
+            ):
+                verified[page] = offset
+                break
+    result = {page: (page - off, "verified") for page, off in verified.items()}
+    anchors = sorted(verified)
+    for left, right in zip(anchors, anchors[1:], strict=False):
+        if verified[left] != verified[right] or right - left > max_gap:
+            continue
+        for page in range(left + 1, right):
+            result[page] = (page - verified[left], "inferred")
+    return result
+
+
+class KnowledgeBase:
+    """All Atlas private data lives under one 0700 directory."""
+
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        max_bytes: int = DEFAULT_MAX_BYTES,
+        ocr_lang: str = "por",
+    ) -> None:
+        try:
+            self.directory = store.private_directory(directory)
+            self.documents_dir = store.private_directory(directory / "documents")
+            self.work_dir = store.private_directory(directory / "work")
+            self.database = directory / "knowledge.sqlite3"
+            store.initialize(self.database)
+        except (PermissionError, OSError, ValueError) as exc:
+            raise KnowledgeError(
+                f"base de conhecimento inacessível: {exc}"
+                if isinstance(exc, PermissionError)
+                else "base de conhecimento inacessível"
+            ) from None
+        self.max_bytes = max_bytes
+        self.ocr_lang = ocr_lang
+
+    # -- storage helpers -------------------------------------------------
+    @contextmanager
+    def _connect(self) -> Iterator[Any]:
+        with store.connect(self.database) as db:
+            yield db
+
+    def _private_copy(self, doc_id: str) -> Path:
+        return self.documents_dir / f"{doc_id}.pdf"
+
+    @staticmethod
+    def _check_id(doc_id: str) -> str:
+        if not isinstance(doc_id, str) or not _ID.match(doc_id):
+            raise KnowledgeError("identificador de documento inválido")
+        return doc_id
+
+    def _row(self, db: Any, doc_id: str) -> Any:
+        row = db.execute(
+            "SELECT * FROM documents WHERE id=?", (self._check_id(doc_id),)
+        ).fetchone()
+        if row is None:
+            raise KnowledgeError("documento não encontrado")
+        return row
+
+    @staticmethod
+    def _public(row: Any) -> dict[str, Any]:
+        data = {key: row[key] for key in PUBLIC_FIELDS}
+        data["authors"] = json.loads(row["authors"])
+        data["enabled"] = bool(row["enabled"])
+        return data
+
+    # -- queries -----------------------------------------------------------
+    def list_documents(self) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM documents ORDER BY priority DESC, imported_at"
+            ).fetchall()
+        return [self._public(row) for row in rows]
+
+    def get(self, doc_id: str) -> dict[str, Any]:
+        with self._connect() as db:
+            return self._public(self._row(db, doc_id))
+
+    def pages(self, doc_id: str) -> list[dict[str, Any]]:
+        """Per-page extraction metadata, without the text itself."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT page, method, status, bad_ratio, noise_lines, printed_page, "
+                "printed_source, error, seconds FROM pages WHERE document_id=? "
+                "ORDER BY page",
+                (self._check_id(doc_id),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def page_text(self, doc_id: str, page: int) -> str:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT text FROM pages WHERE document_id=? AND page=?",
+                (self._check_id(doc_id), page),
+            ).fetchone()
+        if row is None:
+            raise KnowledgeError("página não processada")
+        return row["text"]
+
+    def page_errors(self, doc_id: str) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT page, error FROM pages WHERE document_id=? AND "
+                "status='failed' ORDER BY page",
+                (self._check_id(doc_id),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # -- import ------------------------------------------------------------
+    def import_pdf(self, source: Path, meta: DocumentMeta) -> tuple[str, bool]:
+        """Copy a local PDF into private storage; return (id, created).
+
+        An identical file (same SHA-256) is not stored or processed twice.
+        """
+        meta.validate()
+        if source.suffix.lower() != ".pdf":
+            raise KnowledgeError("extensão inválida: apenas .pdf")
+        try:
+            info = source.stat()
+        except OSError:
+            raise KnowledgeError("arquivo de origem inacessível") from None
+        if not stat.S_ISREG(info.st_mode):
+            raise KnowledgeError("a origem deve ser um arquivo regular")
+        if info.st_size > self.max_bytes:
+            raise KnowledgeError("arquivo excede o limite de importação")
+        temporary = self.documents_dir / f".import-{uuid.uuid4().hex}.part"
+        try:
+            digest = self._copy(source, temporary)
+            try:
+                extract.check_pdf_header(temporary)
+                pdf = extract.pdf_info(temporary)
+            except extract.ExtractionError as exc:
+                raise KnowledgeError(str(exc)) from None
+            if pdf.encrypted:
+                raise KnowledgeError("PDF criptografado ou protegido por senha")
+            return self._register(temporary, digest, meta, pdf.pages)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _copy(self, source: Path, target: Path) -> str:
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with open(source, "rb") as src, os.fdopen(out, "wb") as dst:
+                while block := src.read(1024 * 1024):
+                    size += len(block)
+                    if size > self.max_bytes:
+                        raise KnowledgeError("arquivo excede o limite de importação")
+                    digest.update(block)
+                    dst.write(block)
+        except OSError:
+            raise KnowledgeError("falha ao copiar o arquivo de origem") from None
+        if size == 0:
+            raise KnowledgeError("o arquivo não é um PDF")
+        return digest.hexdigest()
+
+    def _register(
+        self, temporary: Path, digest: str, meta: DocumentMeta, pages: int
+    ) -> tuple[str, bool]:
+        now = _now()
+        values = (
+            meta.title.strip(),
+            json.dumps(list(meta.authors), ensure_ascii=False),
+            meta.edition,
+            meta.language,
+            meta.category,
+            meta.priority,
+        )
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT id, status FROM documents WHERE sha256=?", (digest,)
+            ).fetchone()
+            if row is not None and row["status"] != "removed":
+                return row["id"], False
+            doc_id = row["id"] if row is not None else uuid.uuid4().hex
+            os.replace(temporary, self._private_copy(doc_id))
+            if row is None:
+                db.execute(
+                    "INSERT INTO documents (id, sha256, kind, title, authors, "
+                    "edition, language, category, priority, status, size_bytes, "
+                    "page_count, imported_at, updated_at) VALUES "
+                    "(?, ?, 'pdf', ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+                    (doc_id, digest, *values, self._size(doc_id), pages, now, now),
+                )
+            else:
+                db.execute(
+                    "UPDATE documents SET title=?, authors=?, edition=?, language=?, "
+                    "category=?, priority=?, status='pending', phase=NULL, "
+                    "error=NULL, pages_done=0, chunk_count=0, extract_seconds=0, "
+                    "index_seconds=NULL, enabled=1, page_count=?, imported_at=?, "
+                    "updated_at=?, indexed_at=NULL WHERE id=?",
+                    (*values, pages, now, now, doc_id),
+                )
+        return doc_id, True
+
+    def _size(self, doc_id: str) -> int:
+        return self._private_copy(doc_id).stat().st_size
+
+    # -- lifecycle ---------------------------------------------------------
+    @contextmanager
+    def worker_lock(self) -> Iterator[None]:
+        """One processing worker per knowledge base, across CLI and API."""
+        path = self.directory / "worker.lock"
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise KnowledgeError("processamento já em andamento") from None
+            yield
+
+    def recover_interrupted(self) -> list[str]:
+        """Mark documents left 'processing' by a dead worker as pending."""
+        try:
+            with self.worker_lock():
+                with self._connect() as db:
+                    rows = db.execute(
+                        "SELECT id FROM documents WHERE status='processing'"
+                    ).fetchall()
+                    db.execute(
+                        "UPDATE documents SET status='pending', updated_at=?, "
+                        "error='processamento interrompido; será retomado' "
+                        "WHERE status='processing'",
+                        (_now(),),
+                    )
+        except KnowledgeError:
+            return []  # a live worker owns them
+        return [row["id"] for row in rows]
+
+    def set_enabled(self, doc_id: str, enabled: bool) -> None:
+        with self._connect() as db:
+            self._row(db, doc_id)
+            db.execute(
+                "UPDATE documents SET enabled=?, updated_at=? WHERE id=?",
+                (int(enabled), _now(), doc_id),
+            )
+
+    def remove(self, doc_id: str) -> None:
+        """Delete the private copy and all derived content; keep a tombstone."""
+        with self.worker_lock():
+            with self._connect() as db:
+                self._row(db, doc_id)
+                db.execute("DELETE FROM pages WHERE document_id=?", (doc_id,))
+                db.execute(
+                    "UPDATE documents SET status='removed', enabled=0, phase=NULL, "
+                    "error=NULL, pages_done=0, chunk_count=0, updated_at=? "
+                    "WHERE id=?",
+                    (_now(), doc_id),
+                )
+            self._private_copy(doc_id).unlink(missing_ok=True)
+
+    # -- processing --------------------------------------------------------
+    def process(
+        self,
+        doc_id: str,
+        *,
+        cancel: Event | None = None,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> dict[str, Any]:
+        """Extract remaining pages one at a time, committing after each page."""
+        with self.worker_lock():
+            with self._connect() as db:
+                row = self._row(db, doc_id)
+                if row["status"] == "removed":
+                    raise KnowledgeError("documento removido")
+                db.execute(
+                    "UPDATE documents SET status='processing', phase='extract', "
+                    "error=NULL, updated_at=? WHERE id=?",
+                    (_now(), doc_id),
+                )
+                done = {
+                    r["page"]
+                    for r in db.execute(
+                        "SELECT page FROM pages WHERE document_id=? "
+                        "AND status != 'failed'",
+                        (doc_id,),
+                    )
+                }
+            total = row["page_count"]
+            path = self._private_copy(doc_id)
+            if not path.is_file():
+                return self._fail(doc_id, "cópia privada do documento ausente")
+            ocr = extract.ocr_available(self.ocr_lang)
+            for page in range(1, total + 1):
+                if page in done:
+                    continue
+                if cancel is not None and cancel.is_set():
+                    return self._pause(doc_id)
+                self._extract_page(doc_id, path, page, ocr)
+                done.add(page)
+                if progress is not None:
+                    progress(len(done), total)
+            self._finish_extraction(doc_id)
+            return self.get(doc_id)
+
+    def _extract_page(self, doc_id: str, path: Path, page: int, ocr: bool) -> None:
+        started = time.monotonic()
+        record: dict[str, Any] = {"layer_candidate": None, "ocr_candidate": None}
+        try:
+            layer = extract.page_text(path, page)
+            record["layer_candidate"] = extract.printed_page_candidate(layer)
+            quality = extract.assess(layer)
+            text, method = layer, "text"
+            if quality.status != "ok" and ocr:
+                text = extract.ocr_page(
+                    path, page, workdir=self.work_dir, lang=self.ocr_lang
+                )
+                record["ocr_candidate"] = extract.printed_page_candidate(text)
+                quality, method = extract.assess(text), "ocr"
+            if quality.status == "empty":
+                method = "none" if method == "text" else method
+            record.update(
+                method=method,
+                status=quality.status,
+                bad_ratio=quality.private_ratio,
+                noise=noise_lines(text),
+                text=text,
+                error=None,
+            )
+        except extract.ExtractionError as exc:
+            record.update(
+                method="none",
+                status="failed",
+                bad_ratio=0,
+                noise=0,
+                text="",
+                error=str(exc),
+            )
+        with self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO pages (document_id, page, method, status, "
+                "bad_ratio, noise_lines, layer_candidate, ocr_candidate, text, "
+                "error, seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    doc_id,
+                    page,
+                    record["method"],
+                    record["status"],
+                    record["bad_ratio"],
+                    record["noise"],
+                    record["layer_candidate"],
+                    record["ocr_candidate"],
+                    record["text"],
+                    record["error"],
+                    round(time.monotonic() - started, 3),
+                ),
+            )
+            db.execute(
+                "UPDATE documents SET pages_done=(SELECT COUNT(*) FROM pages "
+                "WHERE document_id=?), extract_seconds=extract_seconds+?, "
+                "updated_at=? WHERE id=?",
+                (doc_id, time.monotonic() - started, _now(), doc_id),
+            )
+
+    def _finish_extraction(self, doc_id: str) -> None:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT page, layer_candidate, ocr_candidate FROM pages "
+                "WHERE document_id=?",
+                (doc_id,),
+            ).fetchall()
+            candidates = {
+                r["page"]: [c for c in (r["layer_candidate"], r["ocr_candidate"]) if c]
+                for r in rows
+            }
+            printed = resolve_printed_pages(candidates)
+            db.execute(
+                "UPDATE pages SET printed_page=NULL, printed_source=NULL "
+                "WHERE document_id=?",
+                (doc_id,),
+            )
+            db.executemany(
+                "UPDATE pages SET printed_page=?, printed_source=? "
+                "WHERE document_id=? AND page=?",
+                [(num, src, doc_id, page) for page, (num, src) in printed.items()],
+            )
+            # Indexing is a separate phase; until it runs, work remains.
+            db.execute(
+                "UPDATE documents SET status='pending', phase='index', "
+                "updated_at=? WHERE id=?",
+                (_now(), doc_id),
+            )
+
+    def _pause(self, doc_id: str) -> dict[str, Any]:
+        with self._connect() as db:
+            db.execute(
+                "UPDATE documents SET status='pending', updated_at=?, "
+                "error='processamento interrompido pelo usuário; será retomado' "
+                "WHERE id=?",
+                (_now(), doc_id),
+            )
+        return self.get(doc_id)
+
+    def _fail(self, doc_id: str, message: str) -> dict[str, Any]:
+        with self._connect() as db:
+            db.execute(
+                "UPDATE documents SET status='error', error=?, updated_at=? WHERE id=?",
+                (message, _now(), doc_id),
+            )
+        return self.get(doc_id)

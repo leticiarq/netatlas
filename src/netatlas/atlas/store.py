@@ -1,0 +1,115 @@
+"""Private SQLite file for the Atlas knowledge base.
+
+Kept apart from the API's `netatlas.sqlite3`: the book index has a different
+size profile and lifecycle, and a long import must not hold locks on the
+operational history. WAL lets the API read progress while the CLI writes.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    sha256 TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('pdf', 'markdown')),
+    title TEXT NOT NULL,
+    authors TEXT NOT NULL DEFAULT '[]',
+    edition TEXT,
+    language TEXT NOT NULL,
+    category TEXT NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 50,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL CHECK (status IN
+        ('pending', 'processing', 'indexed', 'partial', 'error', 'removed')),
+    phase TEXT,
+    error TEXT,
+    size_bytes INTEGER NOT NULL,
+    page_count INTEGER,
+    pages_done INTEGER NOT NULL DEFAULT 0,
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    extract_seconds REAL NOT NULL DEFAULT 0,
+    index_seconds REAL,
+    imported_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    indexed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS pages (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    page INTEGER NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('text', 'ocr', 'none')),
+    status TEXT NOT NULL CHECK (status IN
+        ('ok', 'sparse', 'empty', 'garbled', 'failed')),
+    bad_ratio REAL NOT NULL DEFAULT 0,
+    noise_lines INTEGER NOT NULL DEFAULT 0,
+    layer_candidate INTEGER,
+    ocr_candidate INTEGER,
+    printed_page INTEGER,
+    printed_source TEXT CHECK (printed_source IN ('verified', 'inferred')),
+    text TEXT NOT NULL DEFAULT '',
+    error TEXT,
+    seconds REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (document_id, page)
+);
+"""
+
+
+def private_directory(path: Path) -> Path:
+    """Create or accept a directory owned by the current user with mode 0700."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+    ):
+        raise PermissionError("diretório privado requer dono atual e modo 0700")
+    return path
+
+
+def private_file(path: Path) -> Path:
+    """Create or accept a regular, single-link file with mode 0600."""
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+            or info.st_nlink != 1
+        ):
+            raise PermissionError("arquivo privado requer modo 0600 e dono atual")
+    finally:
+        os.close(fd)
+    return path
+
+
+@contextmanager
+def connect(database: Path) -> Iterator[sqlite3.Connection]:
+    """One short connection per unit of work; commit on success, else rollback."""
+    db = sqlite3.connect(database, timeout=5)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=5000")
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def initialize(database: Path) -> None:
+    private_file(database)
+    with connect(database) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0, 1):
+            raise ValueError("versão do banco de conhecimento não suportada")
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(SCHEMA)
+        db.execute("PRAGMA user_version=1")

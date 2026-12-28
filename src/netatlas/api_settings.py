@@ -15,6 +15,8 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     state_dir: Path = Path.home() / ".local/state/netatlas/api"
+    # Atlas private knowledge base (imported documents and their index).
+    knowledge_dir: Path = Path.home() / ".local/state/netatlas/knowledge"
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)
     token: SecretStr = SecretStr("")

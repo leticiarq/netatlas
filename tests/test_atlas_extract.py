@@ -50,6 +50,11 @@ def test_assess_keeps_math_and_technical_symbols_valid():
         (["CAMADA DE TRANSPORTE • 205", "texto"], 205),
         (["texto sem cabeçalho numerado", "mais texto"], None),
         (["3.5 Transporte orientado para conexão", "texto"], None),
+        (["22 6 • RED\ue003S D\ue003 COMPUTADORES", "texto"], 226),
+        (["CAMADA DE TRANSPORTE + 1 59", "texto"], 159),
+        (["A CAMADA DE REDE -» 240", "texto"], 240),
+        (["CAMADA DE APLICAÇÃO - 9/", "texto"], None),
+        (["P5.", "P6.", "P7."], None),
     ],
 )
 def test_printed_page_candidate_reads_only_running_headers(lines, expected):

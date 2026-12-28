@@ -37,7 +37,7 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 | # | Etapa | Estado |
 | --- | --- | --- |
 | 1 | Extração e avaliação do OCR | Amostra avaliada; OCR integral aguardando aprovação |
-| 2 | Gerenciamento privado dos documentos | Pendente |
+| 2 | Gerenciamento privado dos documentos | Implementado (`atlas/documents.py`, `store.py`, `cli.py`); OCR integral em execução |
 | 3 | Chunking e indexação FTS5 | Pendente |
 | 4 | Recuperação e avaliação | Pendente |
 | 5 | Modo consulta | Pendente |
@@ -105,7 +105,28 @@ Estimativa do OCR integral (~655 páginas, excluindo as vazias confirmadas):
 4,03 s × 655 ≈ 44 min; usando o máximo observado, ≈ 59 min. Um núcleo,
 ~110 MB. Texto resultante estimado em ~2 MB.
 
+## Etapa 2 — gerenciamento privado (implementado)
+
+- `netatlas knowledge import|list|status|process|enable|disable|remove`.
+- Diretório privado: `NETATLAS_KNOWLEDGE_DIR` ou
+  `~/.local/state/netatlas/knowledge` (0700), com `documents/<id>.pdf` (cópia
+  0600; o original não é alterado), `work/` (temporários de OCR, removidos a cada
+  página) e `knowledge.sqlite3` (WAL, 0600). Fora do repositório.
+- SHA-256 identifica duplicatas; importação idêntica não copia nem processa.
+- Validação: extensão `.pdf`, arquivo regular, limite padrão de 256 MiB,
+  assinatura `%PDF-`, PDF corrompido ou criptografado recusado.
+- Uma página por vez, checkpoint por página no SQLite; Ctrl-C pausa após a
+  página atual (filhos em sessão própria); páginas com falha são repetidas na
+  retomada; páginas concluídas não. Lock de worker único (CLI/API).
+  Prioridade `nice 10`; OCR com `OMP_THREAD_LIMIT=1`.
+- Página impressa: `verified` (leitura do cabeçalho corroborada por vizinhas
+  com o mesmo deslocamento) ou `inferred` (entre duas âncoras verificadas com o
+  mesmo deslocamento, até 20 páginas). Sem evidência: somente a página física.
+- Remoção apaga a cópia privada e as páginas e mantém um registro `removed`;
+  reimportar o mesmo arquivo reativa o registro.
+- CI instala `poppler-utils` para os testes com PDFs sintéticos.
+- Testes: 385 no total (54 novos do Atlas até aqui).
+
 ## Próximo passo
 
-Aguardar aprovação para o OCR integral. Enquanto isso não ocorre, nenhuma
-página além da amostra é processada.
+OCR integral do PDF pelo importador definitivo (aprovado em 28/12/2026).

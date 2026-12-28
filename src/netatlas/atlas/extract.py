@@ -61,6 +61,9 @@ def _run(argv: list[str], timeout: float) -> subprocess.CompletedProcess[bytes]:
             env=_env(),
             stdin=subprocess.DEVNULL,
             check=False,
+            # Own session: a terminal Ctrl-C pauses the import between pages
+            # instead of killing the page being recognized.
+            start_new_session=True,
         )
     except subprocess.TimeoutExpired:
         raise ExtractionError("tempo de extração esgotado") from None
@@ -174,9 +177,12 @@ def ocr_page(
         return text_file.read_text(encoding="utf-8", errors="replace")
 
 
-_BULLET = r"[•·∙*«»■]"
-_HEAD_LEFT = re.compile(rf"^\s*(\d{{1,4}})\s*{_BULLET}")
-_HEAD_RIGHT = re.compile(rf"{_BULLET}\s*(\d{{1,4}})\s*$")
+# Header separators as printed ("•") and as OCR tends to read them.
+_BULLET = r"[•·∙*«»■+]"
+# Large header digits are sometimes split by a space ("22 6", "1 59").
+_DIGITS = r"(\d(?: ?\d){0,3})"
+_HEAD_LEFT = re.compile(rf"^\s*{_DIGITS}\s*{_BULLET}")
+_HEAD_RIGHT = re.compile(rf"{_BULLET}\s*{_DIGITS}\s*$")
 _ONLY_NUMBER = re.compile(r"^\s*(\d{1,4})\s*$")
 
 
@@ -191,7 +197,7 @@ def printed_page_candidate(text: str) -> int | None:
         for pattern in (_HEAD_LEFT, _HEAD_RIGHT):
             match = pattern.search(line)
             if match:
-                return int(match.group(1))
+                return int(match.group(1).replace(" ", ""))
         if (
             index
             and _ONLY_NUMBER.match(line)
