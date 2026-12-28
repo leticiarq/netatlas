@@ -29,6 +29,25 @@ class Busy(Exception):
     """Another heavy task (indexing, OCR or generation) is running."""
 
 
+# Measured on the reference notebook: the model process holds ~2.4 GB after
+# loading and up to ~3.4 GB was seen before an OOM kill under memory pressure
+# from other programs. Loading it with less free memory risks the kernel
+# killing some process, not necessarily Ollama.
+MIN_FREE_TO_LOAD_MB = 3000
+MIN_FREE_LOADED_MB = 500
+
+
+def available_memory_mb(meminfo: Path = Path("/proc/meminfo")) -> int | None:
+    """MemAvailable in MiB, or None where /proc/meminfo does not exist."""
+    try:
+        for line in meminfo.read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
 class AtlasService:
     def __init__(
         self,
@@ -44,6 +63,7 @@ class AtlasService:
         self.client = client
         self.conversations = rag.Conversations()
         self.generation: Event | None = None
+        self.memory = available_memory_mb  # replaceable in tests
         # OCR/indexing and model generation never run at the same time.
         self.heavy = Lock()
         self.cancel = Event()
@@ -158,6 +178,11 @@ class AtlasService:
             raise AtlasUnavailable("modo assistente desativado; use o modo consulta")
         if not self.heavy.acquire(blocking=False):
             raise Busy("o Atlas está ocupado com outra resposta ou um processamento")
+        try:
+            self._check_memory()
+        except AtlasUnavailable:
+            self.heavy.release()
+            raise
         cancel = Event()
         self.generation = cancel
         conversation = self.conversations.get_or_create(conversation_id)
@@ -195,6 +220,22 @@ class AtlasService:
         finally:
             self.generation = None
             self.heavy.release()
+
+    def _check_memory(self) -> None:
+        free = self.memory()
+        if free is None:
+            return
+        assert self.client is not None
+        loaded = bool(self.client.status().get("loaded"))
+        needed = MIN_FREE_LOADED_MB if loaded else MIN_FREE_TO_LOAD_MB
+        if free < needed:
+            LOG.warning("atlas_low_memory free_mb=%d needed_mb=%d", free, needed)
+            raise AtlasUnavailable(
+                f"memória disponível insuficiente para o modelo local "
+                f"({free / 1024:.1f} GB livres; são necessários cerca de "
+                f"{needed / 1024:.1f} GB). Feche outros programas ou use o "
+                "modo consulta"
+            )
 
     def cancel_generation(self) -> bool:
         current = self.generation

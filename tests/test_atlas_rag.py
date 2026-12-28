@@ -425,3 +425,20 @@ def test_diagnostics_are_searched_by_their_own_subject(kb):
     )
     retrieval = next(e for e in events if e["type"] == "retrieval")
     assert retrieval["query"] == "TCP conexão porta"
+
+
+def test_bare_source_mentions_are_normalized_to_citations(kb):
+    sources = search(kb, "controle de fluxo")[:2]
+    checked = validate_answer(
+        "O destinatário anuncia a janela de recepção, como explica a **fonte-01**.",
+        sources,
+    )
+    assert "[fonte-01]" in checked.text and "**" not in checked.text
+    assert checked.cited == [1]
+
+
+def test_repetition_loops_are_collapsed(kb):
+    sentence = "A rede de computadores é uma rede de redes conectadas por enlaces."
+    checked = validate_answer(f"Início. {sentence} {sentence} {sentence} Fim.", [])
+    assert checked.text.count(sentence) == 1
+    assert "frases repetidas pelo modelo foram removidas" in checked.warnings

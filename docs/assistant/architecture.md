@@ -116,8 +116,11 @@ estão nos conjuntos de avaliação.
 
 ### Validação da resposta (`rag.validate_answer`)
 
-- Citações `[fonte-NN]` ou `(fonte-NN)` são normalizadas; identificadores que
-  não correspondem a uma fonte enviada são removidos.
+- Citações `[fonte-NN]`, `(fonte-NN)` ou menções soltas ("a fonte-02") são
+  normalizadas; identificadores que não correspondem a uma fonte enviada são
+  removidos.
+- Frases repetidas (laços do modelo pequeno) são removidas, além da
+  penalidade de repetição na geração (`repeat_penalty` 1,15).
 - Uma citação cuja frase compartilha menos de duas palavras de conteúdo com o
   trecho citado é removida. É uma verificação lexical: pega citações coladas em
   frases sem relação, mas não prova que a afirmação está correta.
@@ -143,6 +146,13 @@ estão nos conjuntos de avaliação.
 | Timeout | 240 s | `NETATLAS_ATLAS_TIMEOUT` |
 | Manter carregado | 2 min | `NETATLAS_ATLAS_KEEP_ALIVE` |
 | Modo assistente | ativado | `NETATLAS_ATLAS_AI_ENABLED` |
+
+Antes de cada geração o backend lê `MemAvailable` em `/proc/meminfo`: com o
+modelo descarregado exige 3 GB livres (0,5 GB se já estiver carregado); abaixo
+disso recusa com uma mensagem que sugere o modo consulta. Motivo: em
+28/12/2026, com outros programas ocupando a memória e o swap, o kernel encerrou
+o `llama-server` por falta de memória (OOM) durante a avaliação; carregar o
+modelo nessas condições pode levar o kernel a encerrar outro processo.
 
 Uma geração por vez, na mesma trava do OCR e da indexação; antes de um
 processamento de documento o modelo é descarregado. Cancelar fecha o fluxo e o

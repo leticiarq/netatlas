@@ -172,6 +172,20 @@ def _client(args: argparse.Namespace) -> OllamaClient:
     status = client.status()
     if not status["available"]:
         raise KnowledgeError(status["reason"])
+    from netatlas.atlas.service import (
+        MIN_FREE_LOADED_MB,
+        MIN_FREE_TO_LOAD_MB,
+        available_memory_mb,
+    )
+
+    free = available_memory_mb()
+    needed = MIN_FREE_LOADED_MB if status.get("loaded") else MIN_FREE_TO_LOAD_MB
+    if free is not None and free < needed:
+        raise KnowledgeError(
+            f"memória disponível insuficiente para o modelo local "
+            f"({free / 1024:.1f} GB livres; são necessários cerca de "
+            f"{needed / 1024:.1f} GB)"
+        )
     return client
 
 

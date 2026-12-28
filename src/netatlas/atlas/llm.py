@@ -176,6 +176,9 @@ class OllamaClient:
                 "num_predict": max_tokens or self.max_tokens,
                 "temperature": temperature,
                 "top_p": 0.9,
+                # The 2B model can loop on one sentence; penalize recent repeats.
+                "repeat_penalty": 1.15,
+                "repeat_last_n": 256,
             },
         }
         if schema is not None:

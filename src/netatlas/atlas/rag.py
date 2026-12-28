@@ -285,6 +285,34 @@ _SECTION = re.compile(r"(?<!\w)(se[çc][ãa]o|§)\s*(\d{1,2}(?:\.\d{1,2}){1,2})"
 _RFC = re.compile(r"\bRFC\s*(\d{2,5})\b", re.I)
 
 
+_BARE = re.compile(r"\*{0,2}(?<!\[)\b(fontes?[-\s]\d{1,2})\b\*{0,2}(?!\])", re.I)
+
+
+class _FakeMatch:
+    """Lets bare mentions reuse the bracketed-citation handler."""
+
+    def __init__(self, inside: str) -> None:
+        self.inside = inside
+
+    def group(self, index: int) -> str | None:
+        return {0: self.inside, 1: self.inside, 2: None}[index]
+
+
+def _collapse_repetition(text: str) -> tuple[str, int]:
+    """Drop sentences the model already wrote (loops of a small model)."""
+    seen: set[str] = set()
+    kept: list[str] = []
+    removed = 0
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        key = re.sub(r"\W+", " ", sentence.lower()).strip()
+        if len(key) > 40 and key in seen:
+            removed += 1
+            continue
+        seen.add(key)
+        kept.append(sentence)
+    return " ".join(kept) if removed else text, removed
+
+
 @dataclass
 class Checked:
     text: str
@@ -311,6 +339,11 @@ def validate_answer(text: str, sources: list[Hit]) -> Checked:
         return "".join(f"[fonte-{n:02d}]" for n in dict.fromkeys(valid))
 
     text = _CITATION.sub(citation, text)
+    # Bare mentions ("conforme a fonte-02", "**fonte-01**") count as citations.
+    text = _BARE.sub(lambda m: citation(_FakeMatch(m.group(1))), text)
+    text, repeated = _collapse_repetition(text)
+    if repeated:
+        warnings.append("frases repetidas pelo modelo foram removidas")
     text, unsupported_cites = _drop_unsupported(text, sources)
     if unsupported_cites:
         warnings.append("citação sem correspondência no trecho citado removida")

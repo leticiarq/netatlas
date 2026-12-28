@@ -31,6 +31,7 @@ def app_client(settings):  # noqa: F811
 
 def with_model(client, model):
     client.app.state.atlas.client = model
+    client.app.state.atlas.memory = lambda: 8000  # independent of this host
     return model
 
 
@@ -212,3 +213,31 @@ def test_settings_refuse_remote_endpoints_and_models(field):
 
     with pytest.raises(ValidationError):
         Settings(token="t" * 40, **field)
+
+
+def test_low_memory_refuses_to_load_the_model(app_client):
+    with_model(app_client, FakeClient())
+    service = app_client.app.state.atlas
+    service.memory = lambda: 1200
+    response = ask(app_client, "O que é ARP?")
+    assert response.status_code == 503
+    assert "memória disponível insuficiente" in response.json()["error"]
+    assert "modo consulta" in response.json()["error"]
+    service.memory = lambda: 8000  # the lock was released
+    assert events(ask(app_client, "O que é ARP?"))[-1]["type"] == "done"
+
+
+def test_a_loaded_model_needs_less_free_memory(app_client):
+    model = with_model(app_client, FakeClient())
+    model.status = lambda: {"available": True, "loaded": True}
+    app_client.app.state.atlas.memory = lambda: 900
+    assert events(ask(app_client, "O que é ARP?"))[-1]["type"] == "done"
+
+
+def test_available_memory_is_read_from_meminfo(tmp_path):
+    from netatlas.atlas.service import available_memory_mb
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal: 7843840 kB\nMemAvailable: 3145728 kB\n")
+    assert available_memory_mb(meminfo) == 3072
+    assert available_memory_mb(tmp_path / "missing") is None
