@@ -36,7 +36,7 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 
 | # | Etapa | Estado |
 | --- | --- | --- |
-| 1 | Extração e avaliação do OCR | Em andamento: `atlas/extract.py` + 18 testes; aguardando Tesseract |
+| 1 | Extração e avaliação do OCR | Amostra avaliada; OCR integral aguardando aprovação |
 | 2 | Gerenciamento privado dos documentos | Pendente |
 | 3 | Chunking e indexação FTS5 | Pendente |
 | 4 | Recuperação e avaliação | Pendente |
@@ -47,13 +47,65 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 | 9 | Integração educacional e diagnósticos | Pendente |
 | 10 | Testes, documentação e auditoria | Pendente |
 
-## Amostra de OCR (etapa 1)
+## Ambiente verificado (28/12/2026, após intervenção da desenvolvedora)
+
+- Tesseract 5.3.4 com `por`, `eng`, `osd`; `ocr_available()` = True.
+- Ollama 0.40.14: override `/etc/systemd/system/ollama.service.d/no-cloud.conf`
+  com `OLLAMA_NO_CLOUD=1`; log do serviço: `Ollama cloud disabled: true`.
+  `/api/tags` lista só os dois modelos locais, sem `remote_host`.
+- Licença do Qwen3-VL-2B-Instruct: Apache-2.0 (model card no Hugging Face; a
+  página do Ollama não informa licença). Tag instalada = digest afc393e3572c.
+  A tag `qwen3-vl:2b` sem sufixo aparenta ser a variante "thinking": usar
+  somente `qwen3-vl:2b-instruct`.
+
+## Amostra de OCR (etapa 1) — concluída
 
 Páginas físicas: 1, 19, 30, 57, 77, 100, 121, 183, 250, 273, 381, 441, 524,
-601, 641 — capa, sumário, texto corrido, figuras, fórmulas, tabelas e páginas
-com proporções altas e baixas de glifos inválidos.
+601, 641 — capa, sumário, texto corrido, figuras, fórmulas, tabelas, índice
+remissivo. Execução serial, `nice -n 10`, sem modelo carregado (`/api/ps`
+vazio), cada página em um processo medido com `/usr/bin/time`.
+Renderização `pdftoppm -gray -scale-to 2800` (~316 dpi) + `tesseract -l por`,
+`OMP_THREAD_LIMIT=1`.
+
+Medições reais:
+
+- Tempo por página (render + OCR): média 4,03 s, mínimo 1,96 s, máximo 5,37 s.
+  Camada de texto original: 0,07–0,18 s por página.
+- CPU: 97–99% de **um** núcleo (máquina com 12 threads lógicas).
+- Pico de memória (RSS máximo entre processos): 95–108 MB.
+- Saída: ~1–3,4 mil caracteres por página.
+
+Qualidade:
+
+- Camada original: só 19,9% dos tokens livres de glifos inválidos. Termos da
+  amostra encontrados na camada vs. OCR: "pacote" 1 vs 42, "protocolo" 6 vs 40,
+  "enlace" 2 vs 34, "roteador" 0 vs 18, "transmissão" 0 vs 11.
+- OCR: 0% de glifos inválidos; 36 de 669 linhas (5,4%) são ruído, concentradas
+  em figuras e equações destacadas.
+- Prosa, títulos de seção (`5.4.4 Redes locais virtuais (VLANs)`), legendas,
+  siglas, nomes de host e valores com unidades: corretos.
+- Tabelas simples saem linha a linha legíveis (Tabela 5.1); sem estrutura de
+  colunas.
+- Fórmulas: perdem subscritos e expoentes (`R_s < R_c` → `R <R`,
+  `2,5·10^8` → `2,5:10º`); equações destacadas viram ruído. Precisam ser
+  sinalizadas como não interpretáveis, nunca reconstruídas.
+- Rótulos dentro de figuras viram fragmentos.
+- 27 hifenizações de fim de linha na amostra → a normalização deve juntá-las.
+- Cabeçalho corrido: números grandes e finos são mal lidos pelo OCR
+  ("1 59", "9/", "240" em vez de 249).
+
+Página impressa: a camada original preserva os dígitos do cabeçalho em 270
+páginas; 265 concordam com **impressa = física − 24**, em sequências contínuas
+de 26 a 658. Regra adotada: a página impressa só é gravada quando âncoras
+independentes (camada de texto e/ou OCR) com o mesmo deslocamento cercam a
+página; caso contrário fica ausente. Páginas pré-textuais (romanos) ficam sem
+página impressa.
+
+Estimativa do OCR integral (~655 páginas, excluindo as vazias confirmadas):
+4,03 s × 655 ≈ 44 min; usando o máximo observado, ≈ 59 min. Um núcleo,
+~110 MB. Texto resultante estimado em ~2 MB.
 
 ## Próximo passo
 
-Instalar `tesseract-ocr` e `tesseract-ocr-por` (sudo, pela desenvolvedora),
-executar a amostra e apresentar qualidade, tempo, CPU e memória.
+Aguardar aprovação para o OCR integral. Enquanto isso não ocorre, nenhuma
+página além da amostra é processada.
