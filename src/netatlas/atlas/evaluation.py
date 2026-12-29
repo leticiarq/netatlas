@@ -10,6 +10,7 @@ never book text, so it can be shared.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -207,11 +208,62 @@ VALIDATION: tuple[Question, ...] = (
     ),
 )
 
+# Written on 29/12/2026 before the first hybrid run, to check generalization.
+GENERALIZATION: tuple[Question, ...] = (
+    Question(
+        "Por que uma mensagem de e-mail chega mesmo com o destinatário offline?",
+        ("2.4",),
+    ),
+    Question(
+        "Como um site entrega vídeos a partir de um servidor mais próximo de mim?",
+        ("7.2", "2.2.5"),
+    ),
+    Question("Como saber se algum bit foi invertido no caminho?", ("5.2", "3.3.2")),
+    Question(
+        "Por que a segunda visita a uma página costuma ser mais rápida?",
+        ("2.2", "2.5"),
+    ),
+    Question(
+        "Como o transmissor escolhe quanto tempo esperar antes de reenviar?",
+        ("3.5.3", "3.5.4", "3.4"),
+    ),
+    Question(
+        "O que é feito com um pacote maior do que o próximo enlace aceita?", ("4.4.1",)
+    ),
+    Question(
+        "Como ligar duas filiais com segurança usando a internet pública?", ("8.7",)
+    ),
+    Question(
+        "O que quer dizer que a rede não garante a entrega?", ("4.1", "3.1", "4.4.1")
+    ),
+    Question(
+        "Como mandar a mesma transmissão para muitos destinatários de uma vez?",
+        ("4.7",),
+    ),
+    Question(
+        "Como várias conversas dividem o mesmo cabo sem se misturar?",
+        ("1.3", "5.3", "3.2"),
+    ),
+)
+
+# Outside the subject: nothing should be presented as an answer.
+OFF_TOPIC: tuple[str, ...] = (
+    "Qual a receita de bolo de cenoura?",
+    "Quem ganhou a Copa do Mundo de 2002?",
+    "Como podar uma roseira no inverno?",
+    "Qual a capital da Austrália?",
+    "Como tirar mancha de vinho da camisa?",
+    "Quais os sintomas da dengue?",
+    "Como declarar imposto de renda?",
+    "Me conte uma piada sobre gatos",
+)
+
 SETS = {
     "base": QUESTIONS,
     "variantes": VARIANTS,
     "novas": UNSEEN,
     "validacao": VALIDATION,
+    "generalizacao": GENERALIZATION,
 }
 
 
@@ -310,6 +362,72 @@ def compare_rewrite(
                 }
             )
     return {"questions": rows}
+
+
+def compare_modes(kb: Any, doc_id: str, finder: Any, *, limit: int = 8) -> dict:
+    """Lexical, semantic and hybrid search on every set, by the same measure.
+
+    Position, among the book's chunks in the `limit` results of the product, of
+    the first one from an expected section. NetAtlas articles are not counted:
+    they are usually relevant too, but the sets only state book sections.
+    Metadata only; no question is an input to the ranking rules.
+    """
+    from netatlas.atlas.retrieval import QueryError
+    from netatlas.atlas.semantic import hybrid_search, semantic_search
+
+    embedder = finder.embedder()
+
+    def lexical(text: str) -> list[Any]:
+        try:
+            return search(kb, text, limit=limit)
+        except QueryError:
+            return []
+
+    modes = {
+        "textual": lexical,
+        "semantica": lambda text: semantic_search(
+            kb, text, finder.index, embedder, limit=limit
+        ),
+        "hibrida": lambda text: hybrid_search(
+            kb, text, finder.index, embedder, limit=limit
+        ),
+    }
+    rows: list[dict[str, Any]] = []
+    for name, questions in SETS.items():
+        for question in questions:
+            row: dict[str, Any] = {"set": name, "question": question.text}
+            for mode, run in modes.items():
+                started = time.monotonic()
+                hits = run(question.text)
+                row[f"{mode}_ms"] = round((time.monotonic() - started) * 1000)
+                book = [h for h in hits if h.document_id == doc_id]
+                row[mode] = next(
+                    (
+                        rank
+                        for rank, hit in enumerate(book, 1)
+                        if _relevant(hit.subsection or hit.section, question.sections)
+                    ),
+                    None,
+                )
+            rows.append(row)
+    summary = {}
+    for name in [*SETS, "total"]:
+        for mode in modes:
+            found = [r[mode] for r in rows if name in (r["set"], "total")]
+            summary[f"{name}/{mode}"] = {
+                "questions": len(found),
+                "first": sum(rank == 1 for rank in found),
+                "first_three": sum(rank is not None and rank <= 3 for rank in found),
+                "found": sum(rank is not None for rank in found),
+            }
+    off_topic = {
+        mode: sum(bool(run(text)) for text in OFF_TOPIC) for mode, run in modes.items()
+    }
+    return {
+        "summary": summary,
+        "off_topic_with_results": f"{off_topic} de {len(OFF_TOPIC)}",
+        "questions": rows,
+    }
 
 
 def evaluate(

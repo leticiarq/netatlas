@@ -37,6 +37,8 @@ ECHO = "<eco da primeira fonte>"
 class FakeModel:
     """Scripted local model; records every call."""
 
+    external = False
+
     def __init__(self, *, terms=None, answer="Resposta [fonte-01].", fail=None):
         self.terms, self.answer, self.fail = terms, answer, fail
         self.calls: list[dict] = []
@@ -566,3 +568,42 @@ def test_a_citation_cut_by_the_length_limit_is_dropped(kb):
     for tail in ("[fonte-0", "[fonte", "[fo", "["):
         checked = validate_answer(f"A janela limita o envio {tail}", [])
         assert checked.text == "A janela limita o envio"
+
+
+# -- external providers: what may leave this computer --------------------------
+class ExternalModel(FakeModel):
+    external = True
+
+
+def test_an_external_provider_receives_no_private_content(kb):
+    model = ExternalModel(answer="Resposta.")
+    events = list(
+        rag.answer_events(
+            kb,
+            model,
+            rag.Conversations().get_or_create(None),
+            "O host 10.1.2.3 (02:00:5e:10:00:01, fe80::1) tem controle de fluxo?",
+            diagnostic={"kind": "ping", "data": {"destination": "10.1.2.3"}},
+        )
+    )
+    sent = json.dumps([c["messages"] for c in model.calls], ensure_ascii=False)
+    assert [c["kind"] for c in model.calls] == ["answer"]  # no rewrite request
+    assert "10.1.2.3" not in sent and "02:00:5e" not in sent and "fe80" not in sent
+    assert "Livro de redes" not in sent and "destinatário anuncia" not in sent
+    retrieval = next(e for e in events if e["type"] == "retrieval")
+    assert all(s["origin"] == "netatlas" for s in retrieval["sources"])
+
+
+def test_a_provider_that_does_not_declare_itself_counts_as_external(kb):
+    class Undeclared:
+        def __init__(self):
+            self.messages = []
+
+        def chat(self, messages, **kwargs):
+            self.messages = messages
+            yield "Resposta."
+
+    model = Undeclared()
+    conversation = rag.Conversations().get_or_create(None)
+    list(rag.answer_events(kb, model, conversation, "O que é controle de fluxo?"))
+    assert "Livro de redes" not in json.dumps(model.messages, ensure_ascii=False)

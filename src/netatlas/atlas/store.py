@@ -7,6 +7,7 @@ operational history. WAL lets the API read progress while the CLI writes.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sqlite3
 import stat
@@ -83,6 +84,14 @@ CREATE TABLE IF NOT EXISTS chunks (
     UNIQUE (document_id, ordinal)
 );
 CREATE INDEX IF NOT EXISTS chunks_by_document ON chunks (document_id, chapter);
+-- Optional semantic index: one vector (float32) per distinct chunk text, so
+-- reindexing a document reuses the vectors of its unchanged chunks.
+CREATE TABLE IF NOT EXISTS embeddings (
+    digest BLOB NOT NULL,
+    model TEXT NOT NULL,
+    vector BLOB NOT NULL,
+    PRIMARY KEY (digest, model)
+);
 -- External-content FTS5: the text is stored once, in `chunks`.
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     heading, text,
@@ -98,6 +107,11 @@ CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
     VALUES ('delete', old.id, old.heading, old.text);
 END;
 """
+
+
+def chunk_digest(heading: str, text: str) -> bytes:
+    """Identity of a chunk's content, independent of its row id."""
+    return hashlib.sha256(f"{heading}\n{text}".encode()).digest()
 
 
 def private_directory(path: Path) -> Path:

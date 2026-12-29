@@ -447,6 +447,13 @@ class KnowledgeBase:
         with self.worker_lock():
             with self._connect() as db:
                 self._row(db, doc_id)
+                derived = db.execute(
+                    "SELECT heading, text FROM chunks WHERE document_id=?", (doc_id,)
+                ).fetchall()
+                db.executemany(
+                    "DELETE FROM embeddings WHERE digest=?",
+                    [(store.chunk_digest(r["heading"], r["text"]),) for r in derived],
+                )
                 db.execute("DELETE FROM chunks WHERE document_id=?", (doc_id,))
                 db.execute("DELETE FROM pages WHERE document_id=?", (doc_id,))
                 db.execute(

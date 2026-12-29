@@ -26,6 +26,10 @@ class QueryError(ValueError):
     """The question cannot be searched; the message is safe to show."""
 
 
+class NoTerms(QueryError):
+    """Only common words: nothing to match literally."""
+
+
 def normalize(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text.lower())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
@@ -77,7 +81,7 @@ def analyze_question(question: str) -> list[list[str]]:
                     concepts.append([token])
             index += 1
     if not concepts:
-        raise QueryError("a pergunta não contém termos pesquisáveis")
+        raise NoTerms("a pergunta não contém termos pesquisáveis")
     return concepts[:12]
 
 
@@ -141,6 +145,7 @@ class Hit:
     route: str | None = None
     excerpt: list[dict[str, Any]] = field(default_factory=list)
     coverage: float = 0.0  # share of the question's concepts found in the chunk
+    similarity: float | None = None  # cosine, when the semantic search found it
 
 
 def plain_excerpt(snippet: str) -> str:
@@ -192,9 +197,9 @@ WHERE chunks_fts MATCH ?
 """
 
 
-def _run(db: Any, query: str, filters: SearchFilters, origin: str) -> list[Any]:
-    """Candidates from one origin, so neither can crowd the other out."""
-    sql, params = _SQL + " AND d.origin = ?", [query, origin]
+def filter_clause(filters: SearchFilters) -> tuple[str, list[Any]]:
+    """The user's filters as SQL conditions with bound parameters."""
+    sql, params = "", []
     if filters.document_ids is not None:
         ids = [i for i in filters.document_ids if re.fullmatch(r"[0-9a-f]{32}", i)]
         sql += f" AND d.id IN ({','.join('?' * len(ids)) or 'NULL'})"
@@ -205,6 +210,13 @@ def _run(db: Any, query: str, filters: SearchFilters, origin: str) -> list[Any]:
     if filters.category is not None:
         sql += " AND d.category = ?"
         params.append(filters.category)
+    return sql, params
+
+
+def _run(db: Any, query: str, filters: SearchFilters, origin: str) -> list[Any]:
+    """Candidates from one origin, so neither can crowd the other out."""
+    clause, extra = filter_clause(filters)
+    sql, params = _SQL + " AND d.origin = ?" + clause, [query, origin, *extra]
     # Priority weighs before the cut (rank < 0: more negative is better).
     sql += " ORDER BY rank * (1 + d.priority / 100.0) LIMIT 60"
     return db.execute(sql, params).fetchall()
@@ -314,8 +326,8 @@ def select(
             and per_document.get(document, 0) >= PER_NETATLAS_DOCUMENT
         ):
             continue
-        if _admit(hits, row, used, token_budget):
-            hits.append(_hit(row, value, coverage[row["id"]]))
+        if admit(hits, row["text"], row["tokens"], used, token_budget):
+            hits.append(hit_from_row(row, value, coverage[row["id"]]))
             used += row["tokens"]
             per_document[document] = per_document.get(document, 0) + 1
             if len(hits) >= limit:
@@ -323,17 +335,19 @@ def select(
     return hits
 
 
-def _admit(hits: list[Hit], row: Any, used: int, budget: int | None) -> bool:
+def admit(
+    hits: list[Hit], text: str, tokens: int, used: int, budget: int | None
+) -> bool:
     """Skip near-duplicates and chunks that would exceed the token budget.
 
     Distinct chunks of one page are kept: a page holds about three of them.
     """
-    duplicate = any(_similar(h.text, row["text"]) for h in hits)
-    over = budget is not None and hits and used + row["tokens"] > budget
+    duplicate = any(_similar(h.text, text) for h in hits)
+    over = budget is not None and hits and used + tokens > budget
     return not duplicate and not over
 
 
-def _hit(row: Any, score: float, coverage: float = 0.0) -> Hit:
+def hit_from_row(row: Any, score: float, coverage: float = 0.0) -> Hit:
     return Hit(
         chunk_id=row["id"],
         document_id=row["document_id"],
@@ -368,3 +382,20 @@ def _hit(row: Any, score: float, coverage: float = 0.0) -> Hit:
         ),
         coverage=round(coverage, 3),
     )
+
+
+RRF_K = 10
+
+
+def fuse(*ranked: list[Hit], limit: int) -> list[Hit]:
+    """Reciprocal rank fusion: chunks found by both searches rise to the top."""
+    scores: dict[int, float] = {}
+    first: dict[int, Hit] = {}
+    for hits in ranked:
+        for rank, hit in enumerate(hits):
+            scores[hit.chunk_id] = scores.get(hit.chunk_id, 0.0) + 1 / (
+                RRF_K + rank + 1
+            )
+            first.setdefault(hit.chunk_id, hit)
+    order = sorted(scores, key=lambda chunk: -scores[chunk])
+    return [first[chunk] for chunk in order[:limit]]

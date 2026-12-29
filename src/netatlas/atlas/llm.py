@@ -15,7 +15,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from threading import Event
-from typing import Any
+from typing import Any, ClassVar, Protocol
 from urllib.parse import urlsplit
 
 DEFAULT_URL = "http://127.0.0.1:11434"
@@ -91,8 +91,29 @@ def _open(request: urllib.request.Request, timeout: float) -> Any:
     return opener.open(request, timeout=timeout)
 
 
+class AnswerProvider(Protocol):
+    """What the Atlas IA mode needs from a text generator.
+
+    `external` tells whether text leaves this computer. For an external
+    provider `rag.answer_events` withholds book passages, diagnostics and
+    addresses; anything that does not declare the attribute counts as external.
+    Only the local Ollama client exists: adding a real external provider is a
+    separate decision (see docs/assistant/architecture.md).
+    """
+
+    external: bool
+
+    def status(self) -> dict[str, Any]: ...
+    def unload(self) -> None: ...
+    def complete(self, messages: list[dict[str, str]], **options: Any) -> str: ...
+    def chat(self, messages: list[dict[str, str]], **options: Any) -> Iterator[str]: ...
+
+
 @dataclass
 class OllamaClient:
+    """Legacy, experimental and off by default: a model on this computer."""
+
+    external: ClassVar[bool] = False
     url: str = DEFAULT_URL
     model: str = DEFAULT_MODEL
     num_ctx: int = 4096

@@ -29,12 +29,13 @@ from dataclasses import dataclass, field
 from threading import Event, Lock
 from typing import Any
 
-from netatlas.atlas.llm import OllamaClient, Usage
+from netatlas.atlas.llm import AnswerProvider, Usage
 from netatlas.atlas.retrieval import (
     Hit,
     QueryError,
     SearchFilters,
     analyze_question,
+    fuse,
     search,
 )
 from netatlas.atlas.tools import recommend
@@ -94,7 +95,6 @@ REWRITE_SCHEMA = {
 SOURCE_LIMIT = 4
 SOURCE_TOKENS = 1400
 MAX_REWRITES = 1
-RRF_K = 10
 HISTORY_TURNS = 2
 HISTORY_CHARS = 300
 
@@ -165,20 +165,6 @@ def rewrite_messages(question: str, topic: str | None) -> list[dict[str, str]]:
     asked = question if topic is None else f"{question}\n(Assunto anterior: {topic})"
     messages.append({"role": "user", "content": f"Pergunta: {_clean(asked, 600)}"})
     return messages
-
-
-def fuse(*ranked: list[Hit], limit: int) -> list[Hit]:
-    """Reciprocal rank fusion: chunks found by both searches rise to the top."""
-    scores: dict[int, float] = {}
-    first: dict[int, Hit] = {}
-    for hits in ranked:
-        for rank, hit in enumerate(hits):
-            scores[hit.chunk_id] = scores.get(hit.chunk_id, 0.0) + 1 / (
-                RRF_K + rank + 1
-            )
-            first.setdefault(hit.chunk_id, hit)
-    order = sorted(scores, key=lambda chunk: -scores[chunk])
-    return [first[chunk] for chunk in order[:limit]]
 
 
 # -- 3. Build the context ---------------------------------------------------
@@ -671,7 +657,7 @@ def retrieve(
     question: str,
     *,
     topic: str | None,
-    client: OllamaClient | None,
+    client: AnswerProvider | None,
     cancel: Event | None = None,
     limit: int = SOURCE_LIMIT,
     token_budget: int = SOURCE_TOKENS,
@@ -851,9 +837,22 @@ def _system_answer(
     }
 
 
+_ADDRESS = re.compile(
+    r"\b\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?\b"
+    r"|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"
+    r"|(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])",
+    re.I,
+)
+
+
+def for_external(text: str) -> str:
+    """Question text without IP and MAC addresses."""
+    return _ADDRESS.sub("[endereço omitido]", text)
+
+
 def answer_events(
     kb: Any,
-    client: OllamaClient,
+    client: AnswerProvider,
     conversation: Conversation,
     question: str,
     *,
@@ -869,10 +868,23 @@ def answer_events(
         return
     yield {"type": "stage", "stage": "busca"}
     topic = conversation.topic or (content["title"] if content else None)
+    # Fails closed: a provider that does not say it is local counts as external.
+    external = getattr(client, "external", True)
+    if external:
+        diagnostic = None
     if diagnostic and not has_technical_term(question):
         topic = diagnostic_query(diagnostic)  # search the diagnostic's subject
-    retrieval = retrieve(kb, question, topic=topic, client=client, cancel=cancel)
+    retrieval = retrieve(
+        kb,
+        question,
+        topic=topic,
+        client=client,
+        cancel=cancel,
+        use_rewrite=not external,
+    )
     sources = retrieval.sources
+    if external:  # the imported book never leaves this computer
+        sources = [hit for hit in sources if hit.origin == "netatlas"]
     if content:
         sources = include_page(kb, sources, retrieval.query, content)
     yield {
@@ -884,10 +896,13 @@ def answer_events(
         "sources": [reference(i, h) for i, h in enumerate(sources, 1)],
     }
     yield {"type": "stage", "stage": "geracao"}
+    history = list(conversation.turns)
+    if external:
+        history = [(for_external(asked), "") for asked, _ in history]
     messages = build_messages(
-        question,
+        for_external(question) if external else question,
         sources,
-        history=list(conversation.turns),
+        history=history,
         diagnostic=diagnostic,
         evidence_ok=retrieval.evidence_ok,
         content=content,
