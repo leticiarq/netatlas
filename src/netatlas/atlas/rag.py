@@ -33,6 +33,7 @@ from netatlas.atlas.llm import OllamaClient, Usage
 from netatlas.atlas.retrieval import (
     Hit,
     QueryError,
+    SearchFilters,
     analyze_question,
     search,
 )
@@ -217,6 +218,7 @@ def build_messages(
     history: list[tuple[str, str]],
     diagnostic: dict[str, Any] | None,
     evidence_ok: bool,
+    content: dict[str, str] | None = None,
 ) -> list[dict[str, str]]:
     blocks = []
     for index, hit in enumerate(sources, 1):
@@ -251,6 +253,11 @@ def build_messages(
             "Explique o que os resultados significam, protocolos e conceitos envolvidos, "
             "possíveis causas (como hipóteses), limitações e testes complementares."
         )
+    if content:
+        parts.append(
+            f"A pessoa está lendo a página “{_clean(content['title'], 160)}” do "
+            "NetAtlas; “isto” ou “este conteúdo” se refere a ela."
+        )
     previous = [asked for asked, _ in history[-HISTORY_TURNS:]]
     if previous:
         # Only the earlier questions: a small model shown its own previous
@@ -278,6 +285,8 @@ def build_messages(
 
 # -- 4. Validate the answer -------------------------------------------------
 _CITATION = re.compile(r"\[([^\[\]\n]{1,80})\]|\((fontes?[^()\n]{0,60})\)", re.I)
+# A citation cut by the length limit at the very end: "[fonte-0", "[fo", "[".
+_CUT_CITATION = re.compile(r"\s*\[(?:f|fo|fon|font|fonte[^\]\n]{0,6})?\s*$", re.I)
 _CITED_NUMBER = re.compile(r"fontes?\s*[-_ nº.:#]*\s*(\d{1,2})", re.I)
 _PAGE = re.compile(r"\b(p[áa]g(?:ina)?s?\.?|p\.)\s*(\d{1,4})", re.I)
 _CHAPTER = re.compile(r"\b(cap[íi]tulo|cap\.)\s*(\d{1,2})", re.I)
@@ -338,6 +347,7 @@ def validate_answer(text: str, sources: list[Hit]) -> Checked:
                 cited.append(n)
         return "".join(f"[fonte-{n:02d}]" for n in dict.fromkeys(valid))
 
+    text = _CUT_CITATION.sub("", text)
     text = _CITATION.sub(citation, text)
     # Bare mentions ("conforme a fonte-02", "**fonte-01**") count as citations.
     text = _BARE.sub(lambda m: citation(_FakeMatch(m.group(1))), text)
@@ -747,6 +757,26 @@ def _budget(hits: list[Hit], budget: int) -> list[Hit]:
     return kept
 
 
+def include_page(
+    kb: Any, sources: list[Hit], query: str, content: dict[str, str]
+) -> list[Hit]:
+    """Keep the page being read among the sources, after the ranked ones."""
+    if any(hit.document_id == content["document_id"] for hit in sources):
+        return sources
+    filters = SearchFilters(document_ids=[content["document_id"]])
+    for text in (query, content["title"]):
+        try:
+            page = search(kb, text, limit=1, filters=filters)
+        except QueryError:
+            continue
+        if page:
+            others = _budget(
+                sources[: SOURCE_LIMIT - 1], max(0, SOURCE_TOKENS - page[0].tokens)
+            )
+            return [*others, page[0]]
+    return sources
+
+
 # Requests the Atlas never fulfils, answered by the system without the model.
 # Deterministic on purpose: a 2B model asked to "run a ping" answered with an
 # invented result during the evaluation.
@@ -828,6 +858,7 @@ def answer_events(
     question: str,
     *,
     diagnostic: dict[str, Any] | None = None,
+    content: dict[str, str] | None = None,
     cancel: Event | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Events for the UI: stage, retrieval, token..., done. Raises on failure."""
@@ -837,11 +868,13 @@ def answer_events(
         yield from _system_answer(conversation, question, reply, started)
         return
     yield {"type": "stage", "stage": "busca"}
-    topic = conversation.topic
+    topic = conversation.topic or (content["title"] if content else None)
     if diagnostic and not has_technical_term(question):
         topic = diagnostic_query(diagnostic)  # search the diagnostic's subject
     retrieval = retrieve(kb, question, topic=topic, client=client, cancel=cancel)
     sources = retrieval.sources
+    if content:
+        sources = include_page(kb, sources, retrieval.query, content)
     yield {
         "type": "retrieval",
         "query": retrieval.query,
@@ -857,6 +890,7 @@ def answer_events(
         history=list(conversation.turns),
         diagnostic=diagnostic,
         evidence_ok=retrieval.evidence_ok,
+        content=content,
     )
     usage = Usage()
     parts: list[str] = []

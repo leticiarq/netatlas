@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from netatlas.atlas.documents import TextSource
+from netatlas.atlas.documents import TextSource, text_source_id
 
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
 CONTENT_DIR = Path(__file__).parent.parent / "web" / "src" / "knowledge" / "content"
@@ -33,6 +33,21 @@ def known_routes() -> set[str]:
     routes = {item["route"] for key in ROUTED for item in data[key]}
     routes |= {t["guide"] for t in data["tools"] if t["guide"]}
     return routes
+
+
+def study_page(route: str) -> dict[str, str] | None:
+    """The article or protocol page at `route`, or None if there is none."""
+    data = load_catalog()
+    for key in ("articles", "protocols"):
+        for item in data[key]:
+            if item["route"] == route:
+                title = item.get("title") or f"{item['acronym']} — {item['name']}"
+                return {
+                    "title": title,
+                    "route": route,
+                    "document_id": text_source_id(f"netatlas:{key}/{item['id']}"),
+                }
+    return None
 
 
 def _read(relative: str) -> str | None:

@@ -530,3 +530,39 @@ def test_answers_claiming_to_have_run_an_operation_are_withheld(kb):
     assert (
         "resposta que alegava executar uma operação foi descartada" in done["warnings"]
     )
+
+
+PAGE = {"title": "Controle de fluxo", "route": "#learning/x/y", "document_id": NOTES}
+
+
+def test_a_page_in_study_is_the_subject_of_a_vague_question(kb):
+    model = FakeModel()
+    conversation = Conversation(id="c")
+    page = PAGE
+    events = list(
+        answer_events(kb, model, conversation, "Explique este conteúdo.", content=page)
+    )
+    found = next(e for e in events if e["type"] == "retrieval")
+    assert found["query"] == "Controle de fluxo"
+    prompt = model.calls[-1]["messages"][-1]["content"]
+    assert "“Controle de fluxo”" in prompt
+    assert "Pergunta: Explique este conteúdo." in prompt
+
+
+def test_the_page_in_study_is_among_the_sources_without_displacing_the_book(kb):
+    question = "Como o ARP resolve endereços?"
+    without = retrieve(kb, question, topic=None, client=None).sources
+    assert NOTES not in {h.document_id for h in without}
+    events = list(
+        answer_events(kb, FakeModel(), Conversation(id="c"), question, content=PAGE)
+    )
+    sources = next(e for e in events if e["type"] == "retrieval")["sources"]
+    assert sources[0]["origin"] == "kurose"
+    assert sources[-1]["origin"] == "netatlas"
+    assert len(sources) <= rag.SOURCE_LIMIT
+
+
+def test_a_citation_cut_by_the_length_limit_is_dropped(kb):
+    for tail in ("[fonte-0", "[fonte", "[fo", "["):
+        checked = validate_answer(f"A janela limita o envio {tail}", [])
+        assert checked.text == "A janela limita o envio"

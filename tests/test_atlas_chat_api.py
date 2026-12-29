@@ -275,3 +275,28 @@ def test_available_memory_is_read_from_meminfo(tmp_path):
     meminfo.write_text("MemTotal: 7843840 kB\nMemAvailable: 3145728 kB\n")
     assert available_memory_mb(meminfo) == 3072
     assert available_memory_mb(tmp_path / "missing") is None
+
+
+@pytest.mark.parametrize(
+    "route, title",
+    [
+        ("#learning/data-link/arp-e-ndp", "ARP e NDP"),
+        ("#protocols/arp", "ARP — Address Resolution Protocol"),
+    ],
+)
+def test_the_page_in_study_is_resolved_by_the_server(app_client, route, title):
+    model = with_model(app_client, FakeClient())
+    stream = events(ask(app_client, "Explique este conteúdo.", content=route))
+    assert stream[-1]["type"] == "done"
+    found = next(e for e in stream if e["type"] == "retrieval")
+    assert route in {s.get("route") for s in found["sources"]}
+    assert title in model.calls[-1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "route", ["#learning/x/nao-existe", "#devices", "https://example.com", "#a b"]
+)
+def test_an_unknown_page_is_refused_before_the_model(app_client, route):
+    model = with_model(app_client, FakeClient())
+    assert ask(app_client, "Explique.", content=route).status_code == 422
+    assert model.calls == []

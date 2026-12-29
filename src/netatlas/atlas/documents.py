@@ -56,6 +56,11 @@ PUBLIC_FIELDS = (
 )
 
 
+def text_source_id(key: str) -> str:
+    """Stable document id of a text shipped with NetAtlas."""
+    return hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
 @dataclass(frozen=True)
 class TextSource:
     """A text document shipped with NetAtlas (article, protocol, help, glossary).
@@ -601,7 +606,7 @@ class KnowledgeBase:
         keep: set[str] = set()
         with self.worker_lock(), self._connect() as db:
             for source in sources:
-                doc_id = hashlib.sha256(source.key.encode()).hexdigest()[:32]
+                doc_id = text_source_id(source.key)
                 keep.add(doc_id)
                 payload = json.dumps(
                     [

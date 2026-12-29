@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.concurrency import run_in_threadpool
 
 from netatlas.api_schemas import Result
+from netatlas.atlas import catalog
 from netatlas.atlas.cli import location
 from netatlas.atlas.documents import KnowledgeError
 from netatlas.atlas.rag import diagnostic_fields
@@ -49,6 +50,8 @@ class ChatRequest(_Input):
     message: str = Field(min_length=1, max_length=500)
     conversation_id: HexId | None = None
     diagnostic: Diagnostic | None = None
+    # Route of the article or protocol page the question was asked from.
+    content: str | None = Field(default=None, max_length=120)
 
 
 class EnabledRequest(_Input):
@@ -262,11 +265,15 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
     )
     def chat(body: ChatRequest) -> StreamingResponse:
         service = get_service()
+        page = catalog.study_page(body.content) if body.content else None
+        if body.content and page is None:
+            raise HTTPException(422, "conteúdo educacional desconhecido")
         try:
             first, events = service.chat(
                 body.message,
                 conversation_id=body.conversation_id,
                 diagnostic=_shared(body.diagnostic) if body.diagnostic else None,
+                content=page,
             )
         except AtlasUnavailable as exc:
             raise HTTPException(503, str(exc)) from None

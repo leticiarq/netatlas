@@ -200,6 +200,7 @@ class AtlasService:
         *,
         conversation_id: str | None,
         diagnostic: dict[str, Any] | None = None,
+        content: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], Iterator[dict[str, Any]]]:
         """One generation at a time; never alongside OCR or indexing.
 
@@ -221,7 +222,7 @@ class AtlasService:
         cancel = Event()
         self.generation = cancel
         conversation = self.conversations.get_or_create(conversation_id)
-        events = self._chat(kb, conversation, message, diagnostic, cancel)
+        events = self._chat(kb, conversation, message, diagnostic, content, cancel)
         return next(events), events
 
     def _chat(
@@ -230,6 +231,7 @@ class AtlasService:
         conversation: rag.Conversation,
         message: str,
         diagnostic: dict[str, Any] | None,
+        content: dict[str, str] | None,
         cancel: Event,
     ) -> Iterator[dict[str, Any]]:
         assert self.client is not None
@@ -241,6 +243,7 @@ class AtlasService:
                 conversation,
                 message,
                 diagnostic=diagnostic,
+                content=content,
                 cancel=cancel,
             )
         except Cancelled:

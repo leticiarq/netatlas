@@ -9,6 +9,7 @@ from netatlas.atlas.retrieval import (
     SearchFilters,
     analyze_question,
     fts_query,
+    plain_excerpt,
     search,
 )
 
@@ -445,3 +446,23 @@ def test_different_chunks_of_the_same_page_are_both_kept(kb):
         kb, "apresentação de três vias", filters=SearchFilters(document_ids=["c" * 32])
     )
     assert len(hits) == 2
+
+
+@pytest.mark.parametrize(
+    "raw, plain",
+    [
+        ("O **\x02NAT\x03** (*rede*) usa `ip`", "O \x02NAT\x03 (rede) usa ip"),
+        ("Ver [ARP e \x02NDP\x03](#learning/x/arp-e-ndp).", "Ver ARP e \x02NDP\x03."),
+        ("…arning/x/arp) e _ênfase_", "…arning/x/arp) e ênfase"),
+        ("snake_case_x, 2**32 e _dmarc", "snake_case_x, 2**32 e _dmarc"),
+        ("### Título\n> nota\n| a | b |\n| --- | --- |", "Título nota a · b"),
+        ("texto **cortado…", "texto cortado…"),
+    ],
+)
+def test_netatlas_excerpts_show_no_markdown_marks(raw, plain):
+    assert plain_excerpt(raw) == plain
+
+
+def test_book_excerpts_are_kept_as_extracted(kb):
+    hit = next(h for h in search(kb, "ARP") if h.origin == "import")
+    assert "".join(s["text"] for s in hit.excerpt)

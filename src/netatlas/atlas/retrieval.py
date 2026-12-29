@@ -143,6 +143,22 @@ class Hit:
     coverage: float = 0.0  # share of the question's concepts found in the chunk
 
 
+def plain_excerpt(snippet: str) -> str:
+    """Drop Markdown marks from a NetAtlas snippet, keeping the match markers.
+
+    A snippet may start or end inside a mark, so leftovers are removed too.
+    """
+    text = re.sub(r"\[([^\[\]]+)\]\([^()\s]*\)?", r"\1", snippet)
+    text = re.sub(r"(?m)^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:#{1,6}|>)[ \t]+", "", text)
+    text = re.sub(r"(?m)^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$", "", text)
+    text = re.sub(r"[ \t]+\|[ \t]+", " · ", text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    text = re.sub(r"(?<!\w)([*_])(?=\S)([^*_\n]+)(?<=\S)\1(?!\w)", r"\2", text)
+    text = re.sub(r"(?<!\w)\*\*(?=\S)|(?<=\S)\*\*(?!\w)", "", text)
+    return re.sub(r"\s+", " ", text.replace("`", "")).strip()
+
+
 def _segments(snippet: str) -> list[dict[str, Any]]:
     """Turn FTS5 highlight markers into plain {text, match} segments."""
     out, budget = [], MAX_EXCERPT
@@ -345,6 +361,10 @@ def _hit(row: Any, score: float, coverage: float = 0.0) -> Hit:
         subsection_title=row["subsection_title"],
         flags=json.loads(row["flags"]),
         route=row["route"] or row["document_route"],
-        excerpt=_segments(row["snippet"] or ""),
+        excerpt=_segments(
+            plain_excerpt(row["snippet"] or "")
+            if row["origin"] == "netatlas"
+            else row["snippet"] or ""
+        ),
         coverage=round(coverage, 3),
     )
