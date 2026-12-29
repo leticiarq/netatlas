@@ -724,16 +724,24 @@ test("every lab, protocol, help page and article renders without runtime errors"
   expect(errors).toEqual([]);
 });
 
+const openConversation = (page) =>
+  page
+    .getByRole("navigation", { name: "Seções do Atlas" })
+    .getByRole("link", { name: "Conversa (IA experimental)" })
+    .click();
+
 test("Atlas query mode searches the local base and manages it without AI", async ({
   page,
 }) => {
   await connect(page);
   await navigate(page, "atlas");
   await expect(page).toHaveTitle("NetAtlas · Atlas");
-  await page
-    .getByRole("navigation", { name: "Seções do Atlas" })
-    .getByRole("link", { name: "Consulta (sem IA)" })
-    .click();
+  // Query mode is the default section.
+  await expect(
+    page
+      .getByRole("navigation", { name: "Seções do Atlas" })
+      .getByRole("link", { name: "Consulta (sem IA)" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(page.getByText(/não gera texto com IA/)).toBeVisible();
   await accessible(page);
   const question = page.getByLabel("Pergunta ou termo");
@@ -750,6 +758,9 @@ test("Atlas query mode searches the local base and manages it without AI", async
   await expect(page.getByText(/trecho\(s\) encontrado\(s\)/)).toBeVisible();
   const first = page.locator(".atlas-result").first();
   await expect(first.locator("mark").first()).toBeVisible();
+  // Excerpts of NetAtlas articles show no raw Markdown.
+  for (const text of await page.locator(".atlas-excerpt").allInnerTexts())
+    expect(text).not.toMatch(/\*\*|`|\]\(#/);
   const recommendations = page.getByRole("region", { name: "Para continuar" });
   await expect(
     recommendations.getByRole("link", { name: "Dispositivos" }),
@@ -786,7 +797,13 @@ test("Atlas assistant mode answers with verified references, follow-ups and canc
   page.on("pageerror", (error) => errors.push(error.message));
   await connect(page);
   await navigate(page, "atlas");
+  await openConversation(page);
   await expect(page.getByText(/Modo assistente · modelo local/)).toBeVisible();
+  // The AI mode is presented as experimental and fallible.
+  await expect(page.getByText("Experimental", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/podem conter erros, mesmo quando citam fontes/),
+  ).toBeVisible();
   await accessible(page);
   const question = page.getByLabel("Sua pergunta");
   const send = page.getByRole("button", { name: "Enviar", exact: true });
@@ -806,9 +823,11 @@ test("Atlas assistant mode answers with verified references, follow-ups and canc
   // Model text is rendered as text, never as markup.
   await expect(page.locator("img[src=x]")).toHaveCount(0);
   await expect(answer.getByText(/<img src=x/)).toBeVisible();
+  await expect(answer.getByText("Cita conteúdos do NetAtlas")).toBeVisible();
   await expect(
-    answer.getByText("Fundamentada nos conteúdos do NetAtlas"),
+    answer.getByText(/Texto gerado por IA experimental/),
   ).toBeVisible();
+  await expect(answer.locator(".atlas-answer-text")).not.toContainText("**");
   const cited = answer.getByRole("region", { name: "Fontes consultadas" });
   await expect(cited.getByText(/fonte-01 · NetAtlas/)).toBeVisible();
   await expect(
@@ -816,7 +835,7 @@ test("Atlas assistant mode answers with verified references, follow-ups and canc
   ).toHaveAttribute("href", /^#/);
   await answer.getByRole("button", { name: "Ir para fonte-01" }).click();
   await expect(cited.getByRole("listitem").first()).toBeFocused();
-  await expect(page).toHaveURL(/#atlas$/);
+  await expect(page).toHaveURL(/#atlas\/conversa$/);
 
   // Follow-up in the same conversation, then a new conversation.
   await question.fill("Explique de maneira mais simples.");
@@ -877,6 +896,7 @@ test("Atlas unavailable keeps query mode working and offers no external fallback
   );
   await connect(page);
   await navigate(page, "atlas");
+  await openConversation(page);
   await expect(
     page.getByText(
       /Modo assistente indisponível: Ollama local não está respondendo/,
@@ -929,10 +949,74 @@ test("a diagnostic result is explained by the Atlas only after the user confirms
   await confirm
     .getByRole("button", { name: "Compartilhar e explicar" })
     .click();
-  await expect(page).toHaveURL(/#atlas$/);
+  await expect(page).toHaveURL(/#atlas\/conversa$/);
   const answer = page.getByRole("article", { name: "Resposta do Atlas" });
   await expect(answer.getByText(/RTT de 180 ms/)).toBeVisible();
   await expect(
     page.getByText(/Dados do diagnóstico compartilhados/),
   ).toBeVisible();
+});
+
+test("articles and protocols open the Atlas with the page as context", async ({
+  page,
+}) => {
+  await connect(page);
+  const sent = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/atlas/chat"))
+      sent.push(request.postDataJSON());
+  });
+  const ask = page.getByRole("link", { name: "Perguntar ao Atlas" });
+  const context = page.getByText(/Conteúdo em estudo:/);
+  for (const [route, title] of [
+    ["#learning/data-link/arp-e-ndp", /^ARP e NDP/],
+    ["#protocols/arp", "ARP — Address Resolution Protocol"],
+  ]) {
+    await page.evaluate((hash) => (window.location.hash = hash), route);
+    await expect(
+      page.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible();
+    await accessible(page);
+    await ask.click();
+    await expect(page).toHaveURL(/#atlas\/conversa$/);
+    await expect(context.getByRole("link", { name: title })).toHaveAttribute(
+      "href",
+      route,
+    );
+    // Opening the conversation asks nothing by itself.
+    await expect(page.getByRole("article")).toHaveCount(0);
+    await page.getByLabel("Sua pergunta").fill("Explique este conteúdo.");
+    await page.getByRole("button", { name: "Enviar", exact: true }).click();
+    const answer = page.getByRole("article", { name: "Resposta do Atlas" });
+    await expect(answer.getByText(/Cita conteúdos do NetAtlas/)).toBeVisible();
+    expect(sent.at(-1)).toMatchObject({ content: route });
+    await expect(answer.locator(`a[href="${route}"]`).first()).toBeAttached();
+    await accessible(page);
+  }
+  await page.getByRole("button", { name: "Nova conversa" }).click();
+  await expect(context).toHaveCount(0);
+});
+
+test("without the model, asking from a page keeps its subject in query mode", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/atlas/model", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        schema_version: 1,
+        data: { available: false, reason: "Ollama local não está respondendo" },
+      }),
+    }),
+  );
+  await connect(page);
+  await page.evaluate(() => (window.location.hash = "#protocols/arp"));
+  await page.getByRole("link", { name: "Perguntar ao Atlas" }).click();
+  await page
+    .getByRole("link", { name: "Usar o modo consulta (sem IA)" })
+    .click();
+  await expect(page.getByLabel("Pergunta ou termo")).toHaveValue(
+    "ARP — Address Resolution Protocol",
+  );
 });

@@ -1,3 +1,4 @@
+import { AskAtlas } from "../../atlas-ask.jsx";
 import { useEffect } from "react";
 import { referenceById } from "../content/references.js";
 import { labById } from "../content/labs.js";
@@ -216,6 +217,7 @@ export function Reading({
   title,
   summary,
   headings = [],
+  route,
   children,
 }) {
   useTitle(title);
@@ -226,6 +228,7 @@ export function Reading({
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
         <h1>{title}</h1>
         {summary && <p className="reading-summary">{summary}</p>}
+        {route && <AskAtlas route={route} title={title} />}
       </header>
       <div
         className={

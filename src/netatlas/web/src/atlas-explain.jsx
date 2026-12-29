@@ -17,7 +17,7 @@ export function ExplainWithAtlas({ data }) {
   }
   function confirm() {
     handOffToAtlas({ diagnostic: preview.value.data });
-    window.location.hash = "#atlas";
+    window.location.hash = "#atlas/conversa";
   }
   const shared = preview.value?.data;
   return (

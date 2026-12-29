@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Notice, useApi } from "../components.jsx";
-import { takeAtlasHandOff } from "../atlas-handoff.js";
+import { handOffToAtlas, takeAtlasHandOff } from "../atlas-handoff.js";
+import { answerBlocks, inlineTokens } from "./answer-text.js";
 import { FlagNotes, Location, Recommendations, isRoute } from "./common.jsx";
 
 const stages = {
@@ -9,16 +10,14 @@ const stages = {
 };
 
 const groundingLabels = {
-  kurose: "Fundamentada no livro de Kurose e Ross",
-  netatlas: "Fundamentada nos conteúdos do NetAtlas",
-  kurose_e_netatlas: "Fundamentada no livro de Kurose e Ross e no NetAtlas",
+  kurose: "Cita trechos do livro de Kurose e Ross",
+  netatlas: "Cita conteúdos do NetAtlas",
+  kurose_e_netatlas:
+    "Cita trechos do livro de Kurose e Ross e conteúdos do NetAtlas",
   conhecimento_geral:
     "Conhecimento geral do modelo: nenhuma fonte recuperada foi citada",
   sistema: "Resposta do sistema: o modelo local não foi consultado",
 };
-
-const CITATION = /(\[fonte-\d{2}\])/;
-const IS_CITATION = /^\[fonte-\d{2}\]$/;
 
 /** A reference from the API (knowledge-base metadata) in Location's shape. */
 export function referenceLocation(ref) {
@@ -36,60 +35,67 @@ export function referenceLocation(ref) {
   };
 }
 
-/** Plain text with **bold**, "- " bullets and [fonte-NN] links; no HTML. */
-function Inline({ text, anchor }) {
-  return text.split(CITATION).map((part, index) => {
-    if (IS_CITATION.test(part)) {
-      const id = part.slice(1, -1);
+/** Inline tokens of a model answer; citations are buttons to the reference. */
+function Inline({ tokens, anchor }) {
+  return tokens.map((token, index) => {
+    if (token.type === "cite")
       // A button, not a link: the hash belongs to the router.
       return (
         <button
           key={index}
           type="button"
           className="atlas-cite"
-          aria-label={`Ir para ${id}`}
+          aria-label={`Ir para ${token.id}`}
           onClick={() => {
-            const target = document.getElementById(`${anchor}-${id}`);
+            const target = document.getElementById(`${anchor}-${token.id}`);
             target?.scrollIntoView({ block: "nearest" });
             target?.focus();
           }}
         >
-          {id.replace("fonte-", "")}
+          {token.id.replace("fonte-", "")}
         </button>
       );
-    }
-    return part
-      .split(/(\*\*[^*]+\*\*)/g)
-      .map((piece, inner) =>
-        piece.startsWith("**") && piece.endsWith("**") && piece.length > 4 ? (
-          <strong key={`${index}-${inner}`}>{piece.slice(2, -2)}</strong>
-        ) : (
-          piece
-        ),
+    if (token.type === "code") return <code key={index}>{token.text}</code>;
+    if (token.children) {
+      const Tag = token.type === "strong" ? "strong" : "em";
+      return (
+        <Tag key={index}>
+          <Inline tokens={token.children} anchor={anchor} />
+        </Tag>
       );
+    }
+    return token.text;
   });
 }
 
+/** Model text as React elements only; HTML in it stays visible as text. */
 export function AnswerText({ text, anchor }) {
-  const blocks = text.split(/\n{2,}/).filter((block) => block.trim());
-  return blocks.map((block, index) => {
-    const lines = block.split("\n").filter((line) => line.trim());
-    if (lines.every((line) => /^\s*([-*•]|\d+\.)\s+/.test(line)))
+  const inline = (value) => (
+    <Inline tokens={inlineTokens(value)} anchor={anchor} />
+  );
+  return answerBlocks(text).map((block, index) => {
+    if (block.type === "code")
       return (
-        <ul key={index}>
-          {lines.map((line, item) => (
-            <li key={item}>
-              <Inline
-                text={line.replace(/^\s*([-*•]|\d+\.)\s+/, "")}
-                anchor={anchor}
-              />
-            </li>
-          ))}
-        </ul>
+        <pre key={index} className="atlas-code" tabIndex="0">
+          <code>{block.text}</code>
+        </pre>
       );
+    if (block.type === "list") {
+      const Tag = block.ordered ? "ol" : "ul";
+      return (
+        <Tag key={index} start={block.start > 1 ? block.start : undefined}>
+          {block.items.map((item, i) => (
+            <li key={i}>{inline(item)}</li>
+          ))}
+        </Tag>
+      );
+    }
     return (
-      <p key={index}>
-        <Inline text={lines.join(" ")} anchor={anchor} />
+      <p
+        key={index}
+        className={block.type === "heading" ? "atlas-answer-title" : undefined}
+      >
+        {inline(block.text)}
       </p>
     );
   });
@@ -180,6 +186,12 @@ function AtlasMessage({ message, index }) {
           <p className={`atlas-grounding atlas-grounding-${message.grounding}`}>
             {groundingLabels[message.grounding]}
           </p>
+          {message.grounding !== "sistema" && (
+            <p className="atlas-muted">
+              Texto gerado por IA experimental; pode conter erros. Confira nas
+              referências.
+            </p>
+          )}
           {!message.evidence_ok && (
             <Notice quiet>
               Evidências insuficientes: as fontes encontradas podem não
@@ -213,7 +225,7 @@ function AtlasMessage({ message, index }) {
   );
 }
 
-function ModelState({ status }) {
+function ModelState({ status, content }) {
   if (!status)
     return <p className="atlas-muted">Verificando o modelo local…</p>;
   if (status.available)
@@ -230,7 +242,11 @@ function ModelState({ status }) {
         Modo assistente indisponível: {status.reason}. O NetAtlas não usa
         serviços externos como alternativa.
       </p>
-      <a className="button small" href="#atlas/consulta">
+      <a
+        className="button small"
+        href="#atlas"
+        onClick={() => content && handOffToAtlas({ query: content.title })}
+      >
         Usar o modo consulta (sem IA)
       </a>
     </div>
@@ -244,6 +260,7 @@ export function Chat() {
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState("");
   const [shared, setShared] = useState(null);
+  const [content, setContent] = useState(null);
   const [error, setError] = useState(null);
   const conversation = useRef(null);
   const controller = useRef(null);
@@ -277,6 +294,7 @@ export function Chat() {
     const body = { message: text };
     if (conversation.current) body.conversation_id = conversation.current;
     if (diagnostic) body.diagnostic = diagnostic;
+    if (content) body.content = content.route;
     setMessages((list) => [
       ...list,
       { role: "user", text, diagnostic: Boolean(diagnostic) },
@@ -330,6 +348,7 @@ export function Chat() {
 
   useEffect(() => {
     const pending = takeAtlasHandOff();
+    if (pending?.content) setContent(pending.content);
     if (pending?.diagnostic) {
       setShared(pending.diagnostic);
       send("Explique este resultado de diagnóstico.", pending.diagnostic);
@@ -360,6 +379,7 @@ export function Chat() {
     conversation.current = null;
     setMessages([]);
     setShared(null);
+    setContent(null);
     if (id)
       try {
         await api(`/atlas/conversations/${id}`, { method: "DELETE" });
@@ -372,23 +392,31 @@ export function Chat() {
     <section className="card atlas-chat" aria-labelledby="atlas-chat-title">
       <div className="card-heading">
         <div>
-          <h2 id="atlas-chat-title">Conversa com o Atlas</h2>
+          <h2 id="atlas-chat-title">
+            Conversa com o Atlas{" "}
+            <span className="atlas-badge">Experimental</span>
+          </h2>
           <p>
-            Respostas geradas no seu computador e conferidas contra as fontes. O
-            Atlas explica e recomenda; não executa comandos nem operações de
-            rede.
+            As respostas são geradas por um modelo pequeno no seu computador e
+            podem conter erros, mesmo quando citam fontes: verifique nas
+            referências. O Atlas não executa comandos nem operações de rede.
           </p>
         </div>
         <button
           type="button"
           className="button small"
           onClick={restart}
-          disabled={busy || !messages.length}
+          disabled={busy || (!messages.length && !content)}
         >
           Nova conversa
         </button>
       </div>
-      <ModelState status={status} />
+      <ModelState status={status} content={content} />
+      {content && isRoute(content.route) && (
+        <p className="atlas-context">
+          Conteúdo em estudo: <a href={content.route}>{content.title}</a>
+        </p>
+      )}
       {shared && (
         <details className="details">
           <summary>Dados do diagnóstico compartilhados nesta conversa</summary>
@@ -420,7 +448,9 @@ export function Chat() {
               placeholder={
                 messages.length
                   ? "Ex.: Explique de maneira mais simples."
-                  : "Ex.: Qual a diferença entre controle de fluxo e de congestionamento?"
+                  : content
+                    ? "Ex.: Quais são os pontos principais deste conteúdo?"
+                    : "Ex.: Qual a diferença entre controle de fluxo e de congestionamento?"
               }
             />
           </div>

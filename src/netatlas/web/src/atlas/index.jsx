@@ -5,12 +5,12 @@ import { Knowledge } from "./Knowledge.jsx";
 import "./atlas.css";
 
 const sections = [
-  ["", "Conversa"],
-  ["consulta", "Consulta (sem IA)"],
+  ["", "Consulta (sem IA)"],
+  ["conversa", "Conversa (IA experimental)"],
   ["knowledge", "Base de conhecimento"],
 ];
 
-/** #atlas (assistant), #atlas/consulta (query mode), #atlas/knowledge. */
+/** #atlas (query mode, the default), #atlas/conversa (AI), #atlas/knowledge. */
 export function Atlas({ params = [] }) {
   const current = sections.some(([id]) => id && id === params[0])
     ? params[0]
@@ -19,7 +19,7 @@ export function Atlas({ params = [] }) {
     <>
       <PageHeader
         title="Atlas"
-        subtitle="Assistente de Redes de Computadores do NetAtlas, apoiado em livros e conteúdos verificáveis."
+        subtitle="Assistente de Redes de Computadores do NetAtlas, para pesquisar em livros e conteúdos com referências."
       />
       <nav className="segmented" aria-label="Seções do Atlas">
         {sections.map(([id, label]) => (
@@ -35,10 +35,10 @@ export function Atlas({ params = [] }) {
       </nav>
       {current === "knowledge" ? (
         <Knowledge />
-      ) : current === "consulta" ? (
-        <Consult />
-      ) : (
+      ) : current === "conversa" ? (
         <Chat />
+      ) : (
+        <Consult />
       )}
     </>
   );

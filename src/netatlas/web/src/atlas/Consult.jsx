@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { takeAtlasHandOff } from "../atlas-handoff.js";
 import { Field, Notice, useAction } from "../components.jsx";
 import {
   Excerpt,
@@ -18,9 +19,13 @@ const sources = [
 ];
 
 /** Query mode: a search over the local knowledge base, with no AI model. */
-export function Consult({ initial = "" }) {
+export function Consult() {
   const search = useAction();
-  const [question, setQuestion] = useState(initial);
+  const [question, setQuestion] = useState("");
+  useEffect(() => {
+    const pending = takeAtlasHandOff();
+    if (pending?.query) setQuestion(pending.query);
+  }, []);
   async function submit(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);

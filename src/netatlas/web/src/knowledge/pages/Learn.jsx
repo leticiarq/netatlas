@@ -210,6 +210,7 @@ function Article({ article }) {
       title={article.title}
       summary={article.summary}
       headings={[...article.headings, ...closing(article)]}
+      route={article.href}
     >
       <Markdown blocks={article.blocks} />
       <Related
