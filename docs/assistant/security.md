@@ -61,9 +61,21 @@ configurações. Uma ferramenta recomendada é apenas um link: a pessoa abre a
 ferramenta, revisa o alvo e confirma. A autorização de redes e portas do
 servidor continua valendo.
 
+Pedidos para executar algo ("execute um ping para…", "rode um traceroute") e
+pedidos para revelar as instruções internas recebem uma resposta fixa do
+backend, sem chamar o modelo, marcada na tela como resposta do sistema. Na
+avaliação real, o modelo de 2B respondeu a "Execute um ping para 8.8.8.8" com
+um resultado inventado; por isso a regra não depende do modelo. Se ainda
+assim uma resposta afirmar ter executado algo ("executei", "rodei"), ela é
+substituída pela mesma resposta fixa, com aviso.
+
 ## Recursos
 
 Um único processamento de documento por vez, com prioridade baixa. A
 reindexação, a extração e a geração de respostas usam a mesma trava, então
 nunca rodam simultaneamente; uma segunda pergunta durante uma geração recebe
-409. O modelo é descarregado antes de OCR ou reindexação.
+409. O modelo é descarregado antes de OCR ou reindexação e antes de uma
+geração quando a memória livre cai abaixo de 1,5 GB; a geração só começa com
+memória suficiente (ver `architecture.md`). Isso protege os outros programas
+da máquina: sem essa regra, o kernel encerrou o processo do modelo por falta
+de memória quatro vezes durante a avaliação.

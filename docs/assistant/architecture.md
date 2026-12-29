@@ -151,8 +151,8 @@ Antes de cada geração o backend lê `MemAvailable` em `/proc/meminfo`
 (`service.ensure_memory`, usado pela API e pela CLI):
 
 - modelo descarregado: exige 3 GB livres;
-- modelo carregado: exige 1,5 GB; abaixo disso descarrega o modelo e volta a
-  exigir 3 GB;
+- modelo carregado: exige 1,5 GB; abaixo disso descarrega o modelo, espera até
+  5 s pela saída do processo e volta a exigir 3 GB;
 - se a memória não for suficiente, recusa com uma mensagem que sugere o modo
   consulta (HTTP 503 na API).
 

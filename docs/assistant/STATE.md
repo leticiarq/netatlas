@@ -39,13 +39,13 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 | 1 | Extração e avaliação do OCR | Concluída: 660 páginas por OCR, sem falhas (28/12/2026) |
 | 2 | Gerenciamento privado dos documentos | Implementado (3ea5782); correção de página impressa (369b9b6) |
 | 3 | Chunking e indexação FTS5 | Implementado e validado no livro (29a3eba, 80e26c8, b32218e) |
-| 4 | Recuperação e avaliação | Avaliada no livro (813e1ea); aguardando aprovação da desenvolvedora |
-| 5 | Modo consulta | API e CLI implementadas (876e4b1); interface na etapa 8 |
-| 6 | Integração Ollama | Pendente |
-| 7 | RAG e referências | Pendente |
-| 8 | Interface gráfica | Consulta e base de conhecimento (e260dc4); modo assistente pendente |
-| 9 | Integração educacional e diagnósticos | Recomendações determinísticas (d98c621); “Explicar com Atlas” pendente |
-| 10 | Testes, documentação e auditoria | Pendente |
+| 4 | Recuperação e avaliação | Aprovada; seleção normalizada por origem (8cab26e) |
+| 5 | Modo consulta | API, CLI e interface (876e4b1, e260dc4) |
+| 6 | Integração Ollama | Implementada (623b046); proteção de memória (ef79971, 02f6bf8) |
+| 7 | RAG e referências | Implementado (623b046, 9253ce3, 655d684, f94a440) |
+| 8 | Interface gráfica | Conversa, consulta, base de conhecimento (87b60b7) |
+| 9 | Integração educacional e diagnósticos | Recomendações; "Explicar resultado com Atlas" nos resultados de diagnóstico e de segurança (87b60b7) |
+| 10 | Testes, documentação e auditoria | Concluída em 28/12/2026; aguardando revisão da desenvolvedora |
 
 ## Ambiente verificado (28/12/2026, após intervenção da desenvolvedora)
 
@@ -204,7 +204,80 @@ Ver `docs/assistant/retrieval-evaluation.md`. 19 perguntas: 14 PASS,
 5 PARTIAL, 0 FAIL. 28 variantes: 20 PASS, 4 PARTIAL, 4 FAIL (paráfrases sem
 termo técnico — limite da busca lexical).
 
-## Próximo passo
+## Etapas 6–9 — modo assistente (28/12/2026)
 
-Aguardando aprovação da desenvolvedora para a avaliação da base. Só depois:
-etapa 6 (Ollama). Ollama não foi iniciado nem usado.
+- `atlas/llm.py`: cliente Ollama somente loopback (sem proxy, sem modelos
+  "cloud", sem download), streaming NDJSON, cancelamento entre tokens,
+  prazo total, descarregamento (`keep_alive 0`). Um fluxo que termina sem a
+  mensagem final é tratado como falha (o modelo morreu durante a resposta).
+- `atlas/rag.py`: avaliação da busca original; no máximo 1 reformulação
+  (termos em JSON validado); fusão RRF; contexto com fontes marcadas como
+  dados; validação da resposta (citações, números sem apoio, RFCs, cópia de
+  20+ palavras do livro, repetições, alegação de execução); respostas fixas
+  do sistema para pedidos de executar operações ou revelar instruções.
+- `atlas/service.py`: uma geração por vez, compartilhando a trava do OCR;
+  `ensure_memory` (3 GB para carregar; com o modelo carregado e menos de
+  1,5 GB, descarrega antes); conversas em memória (16, 1 h, 10 turnos).
+- API: `GET /atlas/model`, `POST /atlas/chat` (NDJSON), `/chat/cancel`,
+  `/diagnostic/preview`, `DELETE /atlas/conversations/{id}`.
+- CLI: `netatlas knowledge ask PERGUNTA [--then MSG]`, `evaluate ID --rewrite`.
+- Interface: abas Conversa / Consulta (sem IA) / Base de conhecimento;
+  "Explicar resultado com Atlas" com prévia e confirmação dos campos.
+
+### Avaliações
+
+- Respostas: `docs/assistant/answer-evaluation.md` — 37 respostas:
+  8 corretas, 22 parciais, 5 incorretas, 2 do sistema. Primeiro token
+  ~30 s (3 s em acompanhamentos com o modelo carregado), total ~84 s, 8 tokens/s.
+- Recuperação com reformulação: `docs/assistant/retrieval-evaluation.md` —
+  em 36 perguntas reformuladas, trecho certo no 1º lugar de 11 para 17;
+  3 das 4 paráfrases antigas continuam falhando.
+
+### Defeitos encontrados na avaliação real e corrigidos com testes
+
+- OOM do `llama-server` (4 vezes): cache de prompts do Ollama em RAM →
+  verificação de memória e liberação do modelo (02f6bf8). Depois: 0 OOM.
+- Essa verificação media a memória cedo demais e recusava respostas que
+  cabiam (508e87b): espera de até 5 s pela saída do processo.
+- A suíte do navegador dependia da memória livre da máquina: isolada.
+- O modelo simulou um `ping` com resultado inventado → resposta fixa do
+  sistema, sem o modelo (f94a440).
+- Resposta cortada pela morte do modelo exibida como completa (655d684).
+- Trechos longos copiados do livro (655d684); laços de repetição (ef79971).
+
+### Testes
+
+| Suíte | Baseline (etapa 5) | Final (28/12/2026) |
+| --- | --- | --- |
+| pytest | 505 | 610 (279 do Atlas), 0 falhas |
+| npm test | 47 | 49, 0 falhas |
+| Playwright | 14 | 17, 0 falhas |
+| ruff check / format, ESLint, Prettier, build | ✓ | ✓ |
+
+As suítes usam modelos simulados (FakeModel/FakeClient em Python,
+SyntheticModel no Playwright) e não fazem operações de rede. Resultados com o
+modelo real estão somente em `answer-evaluation.md`.
+
+## Pendências
+
+- "Explicar resultado com Atlas" existe nos resultados da página de
+  diagnósticos e da verificação de segurança; dispositivos, monitoramento e
+  análise de pacotes não têm o botão.
+- "Perguntar ao Atlas" nas páginas educacionais não foi implementado.
+- O cancelamento é imediato na tela, mas o servidor só para no próximo token.
+  Se a pessoa cancelar durante a leitura do prompt (20–50 s), uma nova
+  pergunta recebe "o Atlas está ocupado" até ela terminar (observado com o
+  modelo real).
+- Uma resposta cortada pelo limite pode terminar com um pedaço de citação
+  (`[fonte-0`); o aviso de interrupção aparece.
+- O critério de evidência insuficiente dispara em quase toda pergunta longa
+  em linguagem natural.
+- Qualidade técnica limitada do modelo de 2B (ver avaliação); um modelo
+  maior exige autorização para download e mais memória.
+- Números de figura citados pelo modelo não são verificados.
+- Evoluções futuras, sem compromisso: embeddings locais, modelo maior,
+  ajuste do RAG e do desempenho.
+- Trechos do NetAtlas na consulta mostram marcação Markdown crua (`**`).
+- Limitar o cache de prompts do `llama-server` exigiria mudança no serviço
+  do Ollama (sem variável documentada em 0.40.14); decisão da desenvolvedora.
+- Node local 20.20.2 abaixo do requisito `>=22.18.0` (requisito mantido).

@@ -58,7 +58,7 @@ O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu auto
 - [Endereçamento IP, planejamento e rotas](docs/addressing-routing.md)
 - [Diagnóstico de protocolos e serviços](docs/protocols.md)
 - [Desenvolvimento e validação](docs/development.md)
-- [Atlas: arquitetura](docs/assistant/architecture.md), [base de conhecimento](docs/assistant/knowledge-base.md), [segurança](docs/assistant/security.md) e [avaliação](docs/assistant/retrieval-evaluation.md)
+- [Atlas: arquitetura](docs/assistant/architecture.md), [base de conhecimento](docs/assistant/knowledge-base.md), [segurança](docs/assistant/security.md), [avaliação da recuperação](docs/assistant/retrieval-evaluation.md) e [avaliação das respostas](docs/assistant/answer-evaluation.md)
 - [Roadmap](ROADMAP.md)
 - [Como contribuir](CONTRIBUTING.md)
 - [Instruções para agentes e contribuidores](AGENTS.md)
@@ -102,6 +102,14 @@ pela CLI e conteúdos do NetAtlas) e mostra referências verificáveis.
   com a nuvem desativada (`OLLAMA_NO_CLOUD=1`). O NetAtlas não instala o
   Ollama nem baixa modelos; o padrão é `qwen3-vl:2b-instruct`, que precisa
   estar instalado. Sem o Ollama, o restante do NetAtlas funciona normalmente.
+  O Atlas explica e recomenda; não executa comandos nem operações de rede.
+
+Requisitos medidos com o modelo padrão em um notebook com 8 GB de RAM: cerca
+de 3 GB livres para carregá-lo, primeiro trecho da resposta em ~30 s (~3 s em
+acompanhamentos, se o modelo continuar carregado), resposta completa em
+~1,5 min. As respostas
+podem conter erros técnicos mesmo quando citam fontes; confira as
+referências. Avaliação em [respostas](docs/assistant/answer-evaluation.md).
 
 Importação de um PDF próprio: `netatlas knowledge import ARQUIVO.pdf --title …
 --author … --process`. O PDF, o texto extraído e o índice ficam em

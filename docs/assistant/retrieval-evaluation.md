@@ -1,4 +1,4 @@
-# Atlas — avaliação da recuperação (modo consulta, sem IA)
+# Atlas — avaliação da recuperação
 
 Data: 28/12/2026. Base: livro de Kurose e Ross (6ª edição, OCR integral) e
 conteúdo do NetAtlas (131 fontes). Busca com `limit=6` e orçamento de 2.400
@@ -102,3 +102,59 @@ Resumo: 20 PASS, 4 PARTIAL, 4 FAIL.
   verificados antes de propor.
 - Fórmulas, tabelas e figuras continuam sinalizadas nos trechos. O Atlas deve
   avisar essas limitações em vez de reconstruir o conteúdo.
+
+## Modo assistente: recuperação com reformulação (28/12/2026)
+
+Mesma base, com os limites do modo assistente (4 fontes, 1.400 tokens) e a
+regra de seleção atual (relevância normalizada por origem). Medida
+automática: posição do primeiro trecho **do livro** na seção esperada entre
+os 4 enviados ao modelo. Esta régua é mais estrita que a manual acima, porque
+ignora trechos do NetAtlas e seções vizinhas corretas. Por isso a pergunta 1
+(1.2 em vez de 1.1) e a 9 (tabela em 4.6.1) aparecem como "não encontrado"
+aqui, embora tenham sido julgadas PASS na leitura manual.
+
+A reformulação só acontece quando a busca original é insuficiente
+(`rag.assess`): nenhum resultado, nenhum trecho cobrindo todos os conceitos
+ou os trechos do livro espalhados por 3+ capítulos. No máximo uma tentativa
+por pergunta. Os resultados das duas buscas são combinados por posição (RRF);
+a pergunta original é sempre preservada.
+
+| Conjunto | Perguntas | Reformuladas | Original: achou / 1º / até 2º | Com reformulação: achou / 1º / até 2º |
+| --- | --- | --- | --- | --- |
+| 19 de referência | 19 | 0 | — | — (nenhuma geração extra) |
+| 28 variantes | 28 | 7 | 5 / 3 / 4 (das 7) | 4 / 2 / 4 |
+| 17 novas (linguagem cotidiana) | 17 | 17 | 9 / 3 / 5 | 12 / 9 / 11 |
+| 12 de validação (escritas antes da decisão) | 12 | 12 | 5 / 5 / 5 | 8 / 6 / 8 |
+| **Total reformuladas** | | **36** | **19 / 11 / 14** | **24 / 17 / 23** |
+
+Em 36 perguntas reformuladas: 12 melhoraram, 9 pioraram de posição e 15
+ficaram iguais. Passaram a ser encontradas 8 (download lento com muita
+gente, confirmações no Wi-Fi, assinatura digital, divisão em pacotes,
+cookies, endereços 192.168, gateway/ARP, firewall). Deixaram de ser
+encontradas 3 (MAC a partir do IP, tempo de propagação em 1.000 km, quem
+decide o caminho): os termos do modelo desviaram o assunto ("velocidade do
+som", "switch").
+
+As quatro paráfrases que falhavam:
+
+| Pergunta | Antes (sem IA) | Agora, original | Com reformulação |
+| --- | --- | --- | --- |
+| Como os cabeçalhos são adicionados em cada camada? | FAIL | não encontrado | não reformulada (critério não disparou) |
+| O que acontece quando o receptor não dá conta…? | FAIL | não encontrado | não encontrado (termos: "erro de recepção", "rejeição do pacote") |
+| Como um computador obtém endereço IP automaticamente…? | FAIL | 1º (efeito da nova regra de seleção) | 2º |
+| Como vários dispositivos de casa compartilham um único IP público? | FAIL | não encontrado | não encontrado (termos: "rede Wi-Fi", "ponto de acesso") |
+
+O exemplo da especificação ("o receptor não consegue acompanhar…") não foi
+resolvido: o modelo de 2B não produziu "controle de fluxo" nem "janela de
+recepção".
+
+Tempo: reformulação mediana de 3,2 s (2,2–11,9 s; a maior inclui o
+carregamento do modelo) e uma segunda busca de ~80 ms. Nas respostas, que
+levam 40–140 s, isso representa 3–10% do total.
+
+**Conclusão**: a reformulação vale o tempo nas perguntas em linguagem
+cotidiana (1º lugar de 11 para 17 em 36) e não custa nada quando a busca
+original é suficiente (nenhuma das 19 de referência foi reformulada). Ela não
+resolve as paráfrases mais distantes e às vezes piora a posição. Uma busca
+semântica local (modelo de embeddings) continua sendo a alternativa, mas
+depende de download e de autorização.
