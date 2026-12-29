@@ -14,6 +14,7 @@ const groundingLabels = {
   kurose_e_netatlas: "Fundamentada no livro de Kurose e Ross e no NetAtlas",
   conhecimento_geral:
     "Conhecimento geral do modelo: nenhuma fonte recuperada foi citada",
+  sistema: "Resposta do sistema: o modelo local não foi consultado",
 };
 
 const CITATION = /(\[fonte-\d{2}\])/;
@@ -197,7 +198,7 @@ function AtlasMessage({ message, index }) {
           )}
           <References message={message} anchor={anchor} />
           <Recommendations value={message.recommendations} />
-          {message.timings && (
+          {message.timings?.first_token_s !== undefined && (
             <p className="footnote">
               Busca {seconds(message.timings.search_original_s)}
               {message.timings.rewrite_s !== undefined &&

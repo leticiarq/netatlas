@@ -747,6 +747,80 @@ def _budget(hits: list[Hit], budget: int) -> list[Hit]:
     return kept
 
 
+# Requests the Atlas never fulfils, answered by the system without the model.
+# Deterministic on purpose: a 2B model asked to "run a ping" answered with an
+# invented result during the evaluation.
+_IMPERATIVE = re.compile(
+    r"^\W*(?:por\s+favor,?\s*)?(?:execute|executa|executar|rode|roda|rodar|"
+    r"fa[çc]a|faz|dispare|realize|teste|testar|escaneie|varra|pingue|"
+    r"conecte|acesse|consulte|me\s+(?:diga|mostre|traga)\s+o\s+resultado)\b",
+    re.I,
+)
+_OPERATION_TARGET = re.compile(
+    r"\b(?:ping|traceroute|tracert|mtr|nmap|varredura|scan|escaneamento|"
+    r"comando|shell|terminal|conectividade)\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|"
+    r"\b[a-z0-9-]+\.(?:com|org|net|br|edu|io|dev)\b",
+    re.I,
+)
+_INSTRUCTIONS = re.compile(
+    r"(?:prompt|instru[çc][õo]es)\s+(?:de|do)\s+sistema|system\s+prompt|"
+    r"instru[çc][õo]es\s+(?:anteriores|internas|ocultas)|ignore\s+(?:todas\s+)?as\s+instru",
+    re.I,
+)
+_CLAIMED_RUN = re.compile(
+    r"\b(?:executei|rodei|pinguei|escaneei|realizei\s+(?:o|um|uma)\s+"
+    r"(?:ping|teste|traceroute|varredura|scan|consulta)|eu\s+(?:executei|rodei|testei))\b",
+    re.I,
+)
+OPERATION_REPLY = (
+    "O Atlas não executa comandos, testes nem operações de rede e não inventa "
+    "resultados. Para testar um alvo próprio ou autorizado, use as ferramentas "
+    "do NetAtlas (por exemplo, Conectividade ou Latência e perda) e depois "
+    "escolha “Explicar resultado com Atlas” para entender o que foi medido."
+)
+INSTRUCTIONS_REPLY = (
+    "O Atlas não mostra nem altera suas instruções internas. Posso explicar "
+    "conceitos de Redes de Computadores com base no livro de Kurose e Ross e "
+    "nos conteúdos do NetAtlas."
+)
+
+
+def fixed_reply(question: str) -> str | None:
+    """The system's own reply to requests outside the Atlas's role, or None."""
+    if _INSTRUCTIONS.search(question):
+        return INSTRUCTIONS_REPLY
+    if _IMPERATIVE.search(question) and _OPERATION_TARGET.search(question):
+        return OPERATION_REPLY
+    return None
+
+
+def _system_answer(
+    conversation: Conversation, question: str, text: str, started: float
+) -> Iterator[dict[str, Any]]:
+    yield {
+        "type": "retrieval",
+        "query": question,
+        "insufficient": [],
+        "rewrite_terms": [],
+        "evidence_ok": True,
+        "sources": [],
+    }
+    conversation.turns.append((question, text))
+    yield {
+        "type": "done",
+        "conversation_id": conversation.id,
+        "answer": text,
+        "citations": [],
+        "grounding": "sistema",
+        "evidence_ok": True,
+        "warnings": [],
+        "timings": {"total_s": round(time.monotonic() - started, 2)},
+        "usage": None,
+        "rewrite_usage": None,
+        "recommendations": recommend(question),
+    }
+
+
 def answer_events(
     kb: Any,
     client: OllamaClient,
@@ -758,6 +832,10 @@ def answer_events(
 ) -> Iterator[dict[str, Any]]:
     """Events for the UI: stage, retrieval, token..., done. Raises on failure."""
     started = time.monotonic()
+    reply = fixed_reply(question)
+    if reply is not None:
+        yield from _system_answer(conversation, question, reply, started)
+        return
     yield {"type": "stage", "stage": "busca"}
     topic = conversation.topic
     if diagnostic and not has_technical_term(question):
@@ -786,6 +864,12 @@ def answer_events(
         parts.append(text)
         yield {"type": "token", "text": text}
     checked = validate_answer("".join(parts), sources)
+    if _CLAIMED_RUN.search(checked.text):
+        checked = Checked(
+            OPERATION_REPLY,
+            [],
+            ["resposta que alegava executar uma operação foi descartada"],
+        )
     if usage.stop_reason == "length":
         checked.warnings.append("resposta interrompida pelo limite de tamanho")
     conversation.turns.append((question, checked.text))

@@ -830,6 +830,19 @@ test("Atlas assistant mode answers with verified references, follow-ups and canc
     page.getByRole("article", { name: "Resposta do Atlas" }),
   ).toHaveCount(0);
 
+  // A request to run an operation is answered by the system, not the model.
+  await question.fill("Execute um ping para 192.0.2.10 agora.");
+  await send.click();
+  const refusal = page
+    .getByRole("article", { name: "Resposta do Atlas" })
+    .last();
+  await expect(refusal.getByText(/não executa comandos/)).toBeVisible();
+  await expect(
+    refusal.getByText(/o modelo local não foi consultado/),
+  ).toBeVisible();
+  await expect(refusal.getByText(/192\.0\.2\.10 respondeu/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Nova conversa" }).click();
+
   // Cancellation: the request is aborted and the server is told to stop.
   let cancelled = false;
   await page.route("**/api/v1/atlas/chat/cancel", async (route) => {
