@@ -316,6 +316,19 @@ pytest 697, npm test 58, Playwright 20, ruff check e format, ESLint, Prettier e
 build, sem falhas. Os testes usam um modelo de embeddings simulado; o modelo real
 foi usado só nas medições e na avaliação.
 
+### Encerramento da primeira versão
+
+Aprovada pela desenvolvedora em 29/12/2026. Verificado antes do encerramento:
+
+- Instalação refeita em um clone limpo com os comandos do README, sem o extra
+  `semantic`, sem modelo e sem Ollama: build e suítes passam.
+- Com conexões de rede bloqueadas no processo, o Atlas Conhecimento responde.
+- Histórico da branch comparado com o texto do livro (sequências de 8 palavras):
+  só coincidem títulos de seção, o título do livro e termos técnicos. Nenhum
+  PDF, banco, vetor ou modelo foi versionado.
+- Nenhum provedor externo está integrado. Os riscos de uma integração futura
+  estão em `security.md`.
+
 ## Limitações conhecidas
 
 Atlas Conhecimento:

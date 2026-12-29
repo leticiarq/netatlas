@@ -125,6 +125,9 @@ def test_index_refreshes_after_new_content(indexed):
 
 
 def test_missing_model_or_dependencies_are_reported(tmp_path, monkeypatch):
+    # Independent of the machine: CI installs neither the extra nor the model.
+    monkeypatch.setattr(semantic, "_missing_dependency", lambda: None)
+    monkeypatch.setattr(semantic, "_has_avx2", lambda: True)
     status = semantic.status(tmp_path)
     assert status["available"] is False and "modelo" in status["reason"]
     monkeypatch.setattr(semantic, "_missing_dependency", lambda: "onnxruntime")
