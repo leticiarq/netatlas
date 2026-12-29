@@ -3,7 +3,8 @@ import { Notice, useAction } from "./components.jsx";
 import { handOffToAtlas } from "./atlas-handoff.js";
 
 /** "Explicar resultado com Atlas": preview exactly what is shared, then ask
- *  for confirmation before handing the result to the Atlas conversation. */
+ *  for confirmation before handing the result to the Atlas. The full result
+ *  goes along only in this tab's memory, for the rule-based reading. */
 export function ExplainWithAtlas({ data }) {
   const preview = useAction();
   const [open, setOpen] = useState(false);
@@ -16,8 +17,8 @@ export function ExplainWithAtlas({ data }) {
     await preview.run("/atlas/diagnostic/preview", { kind, data });
   }
   function confirm() {
-    handOffToAtlas({ diagnostic: preview.value.data });
-    window.location.hash = "#atlas/conversa";
+    handOffToAtlas({ diagnostic: preview.value.data, result: data });
+    window.location.hash = "#atlas";
   }
   const shared = preview.value?.data;
   return (
@@ -34,8 +35,8 @@ export function ExplainWithAtlas({ data }) {
         >
           <p>
             O Atlas receberá somente os campos abaixo, selecionados pelo
-            servidor. Eles ficam no seu computador: o modelo é local e nada é
-            enviado a serviços externos.
+            servidor, para localizar conteúdos relacionados. Nada é enviado a
+            serviços externos.
           </p>
           {preview.busy && (
             <span className="loading">Selecionando campos…</span>

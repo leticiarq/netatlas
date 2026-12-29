@@ -29,11 +29,12 @@ export function pageText(location) {
   return parts.join(" · ");
 }
 
-export function Location({ location }) {
+export function Location({ location, authors }) {
   const lines = [
     [location.document, location.edition && `${location.edition} edição`]
       .filter(Boolean)
       .join(", "),
+    authors?.length > 0 && authors.join(" e "),
     location.chapter &&
       `Capítulo ${location.chapter}${location.chapter_title ? ` — ${location.chapter_title}` : ""}`,
     location.section &&

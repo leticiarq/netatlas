@@ -17,6 +17,7 @@ from netatlas.api_settings import Settings
 
 TOKEN = "synthetic-browser-session-" * 2
 ORIGINAL_SOCKET = socket.socket
+AI = os.environ.get("NETATLAS_TEST_AI") == "1"
 OBSERVED = os.environ.get("NETATLAS_TEST_SCENARIO") == "observed"
 
 
@@ -91,6 +92,8 @@ class SyntheticModel:
     markup, so the browser test sees the backend validation and text escaping.
     """
 
+    external = False
+
     def __init__(self, **kwargs):
         self.model = kwargs.get("model", "qwen3-vl:2b-instruct")
 
@@ -148,6 +151,7 @@ with (
 ):
     settings = Settings(
         state_dir=Path(directory),
+        atlas_ai_enabled=AI,
         token=TOKEN,
         allowed_networks=["192.0.2.0/24"] if OBSERVED else [],
         allowed_ports=[80, 443] if OBSERVED else [],

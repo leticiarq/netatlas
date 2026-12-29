@@ -9,6 +9,9 @@
 const ms = (value) =>
   `${Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ms`;
 
+const number = (value) =>
+  Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+
 const httpCodes = {
   200: "200 OK: a requisição foi atendida e o corpo traz o recurso.",
   201: "201 Created: um recurso foi criado.",
@@ -57,6 +60,26 @@ function rttBand(value) {
   return "Acima de 150 ms pode refletir longa distância, enlaces de satélite, filas cheias ou um caminho congestionado.";
 }
 
+const lossFact = (percent) =>
+  `Perda de ${number(percent)}%: parte dos pedidos ficou sem resposta.`;
+const lossCause =
+  "Perda pode vir de filas cheias (congestionamento), interferência em enlaces sem fio ou limitação de taxa de ICMP em roteadores.";
+const jitterFact = (value) =>
+  `Jitter de ${ms(value)}: variação do atraso entre as respostas.`;
+
+function noReply(r) {
+  r.facts.push("Nenhuma resposta ICMP chegou dentro do timeout.");
+  r.causes.push(
+    "Firewall no destino ou no caminho descartando ICMP.",
+    "Destino inexistente, desligado ou sem rota de volta.",
+    "Perda de pacotes no caminho.",
+  );
+  r.inconclusive.push(
+    "Ausência de resposta ICMP não prova que o equipamento está desligado: muitos hosts e firewalls descartam ICMP. Teste um serviço TCP autorizado para comparar.",
+  );
+  r.learn.push(["Testar uma conexão TCP", "#labs/real/tcp"]);
+}
+
 function ping(data) {
   const r = result();
   r.learn.push(
@@ -74,29 +97,13 @@ function ping(data) {
       r.causes.push(rttBand(data.rtt_avg_ms));
     }
   } else {
-    r.facts.push("Nenhuma resposta ICMP chegou dentro do timeout.");
-    r.causes.push(
-      "Firewall no destino ou no caminho descartando ICMP.",
-      "Destino inexistente, desligado ou sem rota de volta.",
-      "Perda de pacotes no caminho.",
-    );
-    r.inconclusive.push(
-      "Ausência de resposta ICMP não prova que o equipamento está desligado: muitos hosts e firewalls descartam ICMP. Teste um serviço TCP autorizado para comparar.",
-    );
-    r.learn.push(["Testar uma conexão TCP", "#labs/real/tcp"]);
+    noReply(r);
   }
   if (data.packet_loss_percent > 0 && data.packet_loss_percent < 100)
-    r.facts.push(
-      `Perda de ${data.packet_loss_percent}%: parte dos pedidos ficou sem resposta.`,
-    );
-  if (data.packet_loss_percent > 0)
-    r.causes.push(
-      "Perda pode vir de filas cheias (congestionamento), interferência em enlaces sem fio ou limitação de taxa de ICMP em roteadores.",
-    );
+    r.facts.push(lossFact(data.packet_loss_percent));
+  if (data.packet_loss_percent > 0) r.causes.push(lossCause);
   if (typeof data.delay_variation_ms === "number") {
-    r.facts.push(
-      `Jitter de ${ms(data.delay_variation_ms)}: variação do atraso entre as respostas.`,
-    );
+    r.facts.push(jitterFact(data.delay_variation_ms));
     r.learn.push(["Jitter e perda", "#learning/performance/jitter-e-perda"]);
   } else
     r.limits.push(
@@ -326,4 +333,44 @@ export function interpret(data) {
   )
     return tcp(data);
   return null;
+}
+
+/**
+ * The same rules applied to one value written in a question ("10% de perda"),
+ * without a measurement behind it: `{ metric, value }` from the Atlas backend.
+ */
+export function interpretMeasure(measure) {
+  if (!measure) return null;
+  const { metric, value } = measure;
+  const r = result();
+  if (metric === "tcp") return tcp({ status: value });
+  if (metric === "dns") return dns({ queries: { DNS: { status: value } } });
+  if (metric === "http") {
+    r.facts.push(`Código HTTP ${httpStatusText(value)}`);
+    r.learn.push(["HTTP", "#learning/application/http"]);
+    if (value >= 400)
+      r.inconclusive.push(
+        "O código isolado não comprova a causa; confira os registros do servidor.",
+      );
+    return r;
+  }
+  if (metric === "loss") {
+    if (value >= 100) noReply(r);
+    else {
+      r.facts.push(lossFact(value));
+      r.causes.push(lossCause);
+    }
+    r.learn.push(["Jitter e perda", "#learning/performance/jitter-e-perda"]);
+  } else if (metric === "latency") {
+    r.facts.push(`RTT de ${ms(value)}: tempo de ida e volta.`);
+    r.causes.push(rttBand(value));
+    r.learn.push(["O que é RTT", "#learning/performance/atrasos"]);
+  } else if (metric === "jitter") {
+    r.facts.push(jitterFact(value));
+    r.learn.push(["Jitter e perda", "#learning/performance/jitter-e-perda"]);
+  } else return null;
+  r.limits.push(
+    "O valor foi informado na pergunta, não medido agora. O significado depende do número de amostras, do destino e do momento do teste.",
+  );
+  return r;
 }

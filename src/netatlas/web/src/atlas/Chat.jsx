@@ -6,7 +6,7 @@ import { FlagNotes, Location, Recommendations, isRoute } from "./common.jsx";
 
 const stages = {
   busca: "Pesquisando na base de conhecimento…",
-  geracao: "Gerando a resposta com o modelo local…",
+  geracao: "Gerando a resposta com o modelo…",
 };
 
 const groundingLabels = {
@@ -226,12 +226,11 @@ function AtlasMessage({ message, index }) {
 }
 
 function ModelState({ status, content }) {
-  if (!status)
-    return <p className="atlas-muted">Verificando o modelo local…</p>;
+  if (!status) return <p className="atlas-muted">Verificando o provedor…</p>;
   if (status.available)
     return (
       <p className="atlas-model atlas-model-on" role="status">
-        Modo assistente · modelo local {status.model}
+        Atlas IA · modelo local {status.model}
         {status.parameters ? ` (${status.parameters})` : ""} disponível
         {status.loaded ? " e carregado" : "; carrega na primeira pergunta"}.
       </p>
@@ -239,15 +238,15 @@ function ModelState({ status, content }) {
   return (
     <div className="atlas-model atlas-model-off" role="status">
       <p>
-        Modo assistente indisponível: {status.reason}. O NetAtlas não usa
-        serviços externos como alternativa.
+        Atlas IA indisponível: {status.reason}. O NetAtlas não usa serviços
+        externos como alternativa.
       </p>
       <a
         className="button small"
         href="#atlas"
         onClick={() => content && handOffToAtlas({ query: content.title })}
       >
-        Usar o modo consulta (sem IA)
+        Usar o Atlas Conhecimento
       </a>
     </div>
   );
@@ -393,13 +392,13 @@ export function Chat() {
       <div className="card-heading">
         <div>
           <h2 id="atlas-chat-title">
-            Conversa com o Atlas{" "}
+            Atlas IA — respostas generativas{" "}
             <span className="atlas-badge">Experimental</span>
           </h2>
           <p>
-            As respostas são geradas por um modelo pequeno no seu computador e
-            podem conter erros, mesmo quando citam fontes: verifique nas
-            referências. O Atlas não executa comandos nem operações de rede.
+            As respostas são geradas por um modelo de linguagem e podem conter
+            erros, mesmo quando citam fontes: verifique nas referências. O Atlas
+            não executa comandos nem operações de rede.
           </p>
         </div>
         <button
