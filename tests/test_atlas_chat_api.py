@@ -45,13 +45,13 @@ def ask(client, message, **extra):
 
 def test_model_status_without_assistant_mode(app_client):
     data = app_client.get("/api/v1/atlas/model").json()["data"]
-    assert data == {"available": False, "reason": "modo assistente desativado"}
+    assert data == {"available": False, "reason": "nenhum provedor de IA configurado"}
 
 
 def test_chat_requires_assistant_mode_and_query_mode_still_works(app_client):
     response = ask(app_client, "O que é ARP?")
     assert response.status_code == 503
-    assert "modo consulta" in response.json()["error"]
+    assert "Atlas Conhecimento" in response.json()["error"]
     search = app_client.post(
         "/api/v1/atlas/knowledge/search", json={"question": "O que é ARP?"}
     )
@@ -222,7 +222,7 @@ def test_low_memory_refuses_to_load_the_model(app_client):
     response = ask(app_client, "O que é ARP?")
     assert response.status_code == 503
     assert "memória disponível insuficiente" in response.json()["error"]
-    assert "modo consulta" in response.json()["error"]
+    assert "Atlas Conhecimento" in response.json()["error"]
     service.memory = lambda: 8000  # the lock was released
     assert events(ask(app_client, "O que é ARP?"))[-1]["type"] == "done"
 

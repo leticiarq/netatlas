@@ -22,8 +22,11 @@ class Settings(BaseModel):
     # default state_dir; otherwise a "knowledge" directory inside state_dir.
     knowledge_dir: Path | None = None
     atlas_enabled: bool = True
-    # Assistant mode (optional): a local Ollama only. Query mode works without it.
-    atlas_ai_enabled: bool = True
+    # Semantic search is used only if its optional extra, model and vectors exist.
+    atlas_semantic_enabled: bool = True
+    # Atlas IA is off by default. The only provider is a legacy, experimental
+    # local Ollama; NetAtlas never starts it, and nothing else depends on it.
+    atlas_ai_enabled: bool = False
     atlas_ollama_url: str = "http://127.0.0.1:11434"
     atlas_model: str = "qwen3-vl:2b-instruct"
     atlas_num_ctx: int = Field(default=4096, ge=2048, le=8192)

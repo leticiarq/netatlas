@@ -14,9 +14,11 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
 
-from netatlas.atlas import catalog, rag
+from netatlas.atlas import answers, catalog, rag
 from netatlas.atlas.documents import KnowledgeBase, KnowledgeError
-from netatlas.atlas.llm import Cancelled, ModelUnavailable, OllamaClient
+from netatlas.atlas.llm import AnswerProvider, Cancelled, ModelUnavailable
+from netatlas.atlas.retrieval import Hit, QueryError, search
+from netatlas.atlas.semantic import SemanticSearch, SemanticUnavailable
 
 LOG = logging.getLogger("netatlas.atlas")
 
@@ -54,7 +56,7 @@ def available_memory_mb(meminfo: Path = Path("/proc/meminfo")) -> int | None:
 
 
 def ensure_memory(
-    client: OllamaClient, memory: Callable[[], int | None] | None = None
+    client: AnswerProvider, memory: Callable[[], int | None] | None = None
 ) -> None:
     """Refuse a generation that could exhaust RAM; release the model first.
 
@@ -79,8 +81,59 @@ def ensure_memory(
             f"memória disponível insuficiente para o modelo local "
             f"({free / 1024:.1f} GB livres; são necessários cerca de "
             f"{needed / 1024:.1f} GB). Feche outros programas ou use o "
-            "modo consulta"
+            "Atlas Conhecimento"
         )
+
+
+def find(
+    kb: KnowledgeBase, question: str, semantic: SemanticSearch | None, *, limit: int
+) -> tuple[list[Hit], dict[str, Any]]:
+    """Hybrid results when the semantic index can run, else lexical ones."""
+    reason = "busca semântica desativada"
+    if semantic is not None:
+        try:
+            return semantic.search(kb, question, limit=limit), {
+                "mode": "hibrida",
+                "reason": None,
+            }
+        except SemanticUnavailable as exc:
+            reason = str(exc)
+        except QueryError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the text search must survive
+            LOG.error("atlas_semantic_failed category=%s", type(exc).__name__)
+            reason = "falha na busca semântica"
+    hits = search(kb, question, limit=limit)
+    return hits, {"mode": "textual", "reason": reason}
+
+
+def knowledge_answer(
+    kb: KnowledgeBase,
+    question: str,
+    semantic: SemanticSearch | None,
+    *,
+    limit: int = 8,
+    page: dict[str, str] | None = None,
+    diagnostic: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A structured answer from existing content; never calls a generator."""
+    started = time.monotonic()
+    category = None
+    if diagnostic:
+        question, category = rag.diagnostic_query(diagnostic), "interpretacao"
+    query = question
+    if page and not rag.has_technical_term(question):
+        query = page["title"]  # "explique este conteúdo"
+    hits, retrieval = find(kb, query, semantic, limit=limit)
+    found = answers.compose(
+        question,
+        hits,
+        page=page,
+        category=category,
+        semantic=retrieval["mode"] == "hibrida",
+    )
+    retrieval["seconds"] = round(time.monotonic() - started, 3)
+    return {"answer": found, "hits": hits, "retrieval": retrieval}
 
 
 class AtlasService:
@@ -89,12 +142,15 @@ class AtlasService:
         directory: Path,
         *,
         enabled: bool = True,
-        client: OllamaClient | None = None,
+        client: AnswerProvider | None = None,
+        semantic: SemanticSearch | None = None,
     ) -> None:
         self.enabled = enabled
         self.kb: KnowledgeBase | None = None
         self.error: str | None = None
-        # Assistant mode: None means query mode only (no model configured).
+        # Optional: None means lexical search only.
+        self.semantic = semantic
+        # Atlas IA: None (the default) means no text generation at all.
         self.client = client
         self.conversations = rag.Conversations()
         self.generation: Event | None = None
@@ -188,10 +244,14 @@ class AtlasService:
     def status_job(self) -> dict[str, Any] | None:
         return dict(self.job) if self.job else None
 
-    # -- assistant mode (local model) -----------------------------------------
+    # -- Atlas Conhecimento (no text generation) ------------------------------
+    def answer(self, question: str, **options: Any) -> dict[str, Any]:
+        return knowledge_answer(self.require(), question, self.semantic, **options)
+
+    # -- Atlas IA (optional provider; off by default) ------------------------
     def model_status(self) -> dict[str, Any]:
         if self.client is None:
-            return {"available": False, "reason": "modo assistente desativado"}
+            return {"available": False, "reason": "nenhum provedor de IA configurado"}
         return self.client.status()
 
     def chat(
@@ -211,7 +271,7 @@ class AtlasService:
         """
         kb = self.require()
         if self.client is None:
-            raise AtlasUnavailable("modo assistente desativado; use o modo consulta")
+            raise AtlasUnavailable("Atlas IA não configurado; use o Atlas Conhecimento")
         if not self.heavy.acquire(blocking=False):
             raise Busy("o Atlas está ocupado com outra resposta ou um processamento")
         try:

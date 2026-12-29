@@ -54,6 +54,14 @@ class ChatRequest(_Input):
     content: str | None = Field(default=None, max_length=120)
 
 
+class AnswerRequest(_Input):
+    question: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=8, ge=1, le=20)
+    # Route of the article or protocol page the question was asked from.
+    content: str | None = Field(default=None, max_length=120)
+    diagnostic: Diagnostic | None = None
+
+
 class EnabledRequest(_Input):
     enabled: bool
 
@@ -104,8 +112,13 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
             "enabled": service.enabled,
             "knowledge": {"available": service.kb is not None, "error": service.error},
             "job": service.status_job(),
+            # Text generation exists only when a provider was configured.
+            "ai": {"configured": service.client is not None},
+            "semantic": {"available": False, "reason": "busca semântica desativada"},
         }
         if service.kb is not None:
+            if service.semantic is not None:
+                data["semantic"] = service.semantic.status(service.kb)
             documents = [
                 d for d in service.kb.list_documents() if d["status"] != "removed"
             ]
@@ -218,7 +231,7 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
     @router.post(
         "/knowledge/search",
         response_model=Result,
-        summary="Modo consulta: pesquisa na base, sem IA generativa",
+        summary="Pesquisa textual (FTS5) na base, sem modelo algum",
     )
     def find(body: SearchRequest) -> Result:
         base = kb()
@@ -243,10 +256,34 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
             }
         )
 
-    # -- assistant mode ------------------------------------------------------
-    @router.get(
-        "/model", response_model=Result, summary="Disponibilidade do modelo local"
+    @router.post(
+        "/knowledge/answer",
+        response_model=Result,
+        summary="Atlas Conhecimento: resposta estruturada com conteúdos existentes",
     )
+    def answer(body: AnswerRequest) -> Result:
+        kb()
+        page = _study_page(body.content)
+        try:
+            found = get_service().answer(
+                body.question,
+                limit=body.limit,
+                page=page,
+                diagnostic=_shared(body.diagnostic) if body.diagnostic else None,
+            )
+        except QueryError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return Result(
+            data={
+                "mode": "conhecimento",
+                "answer": found["answer"],
+                "results": [public_hit(h) for h in found["hits"]],
+                "retrieval": found["retrieval"],
+            }
+        )
+
+    # -- Atlas IA (optional) ------------------------------------------------------
+    @router.get("/model", response_model=Result, summary="Disponibilidade do Atlas IA")
     def model() -> Result:
         return Result(data=get_service().model_status())
 
@@ -260,14 +297,12 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
 
     @router.post(
         "/chat",
-        summary="Modo assistente: resposta do modelo local com fontes verificadas",
+        summary="Atlas IA (opcional): resposta gerada com fontes verificadas",
         response_class=StreamingResponse,
     )
     def chat(body: ChatRequest) -> StreamingResponse:
         service = get_service()
-        page = catalog.study_page(body.content) if body.content else None
-        if body.content and page is None:
-            raise HTTPException(422, "conteúdo educacional desconhecido")
+        page = _study_page(body.content)
         try:
             first, events = service.chat(
                 body.message,
@@ -310,6 +345,15 @@ def build_router(get_service: Callable[[], AtlasService]) -> APIRouter:
         )
 
     return router
+
+
+def _study_page(route: str | None) -> dict[str, str] | None:
+    if not route:
+        return None
+    page = catalog.study_page(route)
+    if page is None:
+        raise HTTPException(422, "conteúdo educacional desconhecido")
+    return page
 
 
 def _shared(diagnostic: Diagnostic | None) -> dict[str, Any]:

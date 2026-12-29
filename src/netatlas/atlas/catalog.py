@@ -50,7 +50,7 @@ def study_page(route: str) -> dict[str, str] | None:
     return None
 
 
-def _read(relative: str) -> str | None:
+def read_content(relative: str) -> str | None:
     path = (CONTENT_DIR / relative).resolve()
     if CONTENT_DIR.resolve() not in path.parents or not path.is_file():
         return None  # Markdown not shipped (e.g. a wheel built without it)
@@ -73,7 +73,7 @@ def builtin_sources() -> list[TextSource]:
     )
     for key, category, priority, title in groups:
         for item in data[key]:
-            text = _read(item["file"])
+            text = read_content(item["file"])
             if text is None:
                 continue
             sources.append(

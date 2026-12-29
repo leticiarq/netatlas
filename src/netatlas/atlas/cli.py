@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import argparse
 import os
+import resource
 import signal
 import sys
 from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
 from typing import Any
 
-from netatlas.atlas import catalog, rag
+from netatlas.atlas import catalog, rag, semantic
 from netatlas.atlas.documents import DocumentMeta, KnowledgeBase, KnowledgeError
 from netatlas.atlas.llm import (
     DEFAULT_MODEL,
@@ -58,14 +61,22 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         "sync", help="indexar artigos, protocolos, ajuda e glossário do NetAtlas"
     )
     actions.add_parser("check", help="verificar a integridade do índice")
-    find = actions.add_parser("search", help="consultar a base sem IA")
+    actions.add_parser(
+        "embed",
+        help="gerar os vetores da busca semântica (opcional; só trechos novos)",
+    )
+    find = actions.add_parser("search", help="pesquisa textual na base")
     find.add_argument("question", metavar="PERGUNTA")
     find.add_argument("--limit", type=int, default=6)
     find.add_argument("--chapter", type=int)
     find.add_argument("--category")
     find.add_argument("--document", action="append", dest="documents")
+    answer = actions.add_parser(
+        "answer", help="Atlas Conhecimento: resposta estruturada, sem IA generativa"
+    )
+    answer.add_argument("question", metavar="PERGUNTA")
     ask = actions.add_parser(
-        "ask", help="modo assistente: resposta do Ollama local com fontes verificadas"
+        "ask", help="legado e experimental: resposta gerada por um Ollama local"
     )
     ask.add_argument("question", metavar="PERGUNTA")
     ask.add_argument(
@@ -98,6 +109,11 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                 "--rewrite",
                 action="store_true",
                 help="comparar com a reformulação pelo modelo local (requer Ollama)",
+            )
+            action.add_argument(
+                "--modes",
+                action="store_true",
+                help="comparar as buscas textual, semântica e híbrida",
             )
             action.add_argument("--model", default=DEFAULT_MODEL)
             action.add_argument("--ollama-url", default=DEFAULT_URL)
@@ -164,6 +180,17 @@ def _search(kb: KnowledgeBase, args: argparse.Namespace) -> list[dict[str, Any]]
     ]
 
 
+def _answer(kb: KnowledgeBase, args: argparse.Namespace) -> dict[str, Any]:
+    from netatlas.atlas.service import available_memory_mb, knowledge_answer
+
+    finder = semantic.SemanticSearch(kb.directory, memory=available_memory_mb)
+    try:
+        found = knowledge_answer(kb, args.question, finder)
+    except QueryError as exc:
+        raise KnowledgeError(str(exc)) from None
+    return {**found["answer"], "retrieval": found["retrieval"]}
+
+
 def _client(args: argparse.Namespace) -> OllamaClient:
     try:
         client = OllamaClient(url=args.ollama_url, model=args.model)
@@ -218,27 +245,47 @@ def _ask(kb: KnowledgeBase, args: argparse.Namespace) -> list[dict[str, Any]]:
     return results
 
 
-def _process(kb: KnowledgeBase, doc_id: str) -> dict[str, Any]:
-    """Run at low priority; the first Ctrl-C pauses after the current page."""
+@contextmanager
+def _interruptible(unit: str) -> Iterator[tuple[Event, Callable[[int, int], None]]]:
+    """Low priority; the first Ctrl-C stops at the next checkpoint."""
     os.nice(10)
     cancel = Event()
 
     def stop(signum: int, frame: Any) -> None:
         cancel.set()
         signal.signal(signal.SIGINT, signal.default_int_handler)
-        print("\ninterrompendo após a página atual…", file=sys.stderr)
+        print("\ninterrompendo no próximo ponto seguro…", file=sys.stderr)
 
     previous = signal.signal(signal.SIGINT, stop)
 
     def progress(done: int, total: int) -> None:
-        print(f"\rpáginas {done}/{total}", end="", file=sys.stderr, flush=True)
+        print(f"\r{unit} {done}/{total}", end="", file=sys.stderr, flush=True)
 
     try:
-        kb.process(doc_id, cancel=cancel, progress=progress)
+        yield cancel, progress
     finally:
         signal.signal(signal.SIGINT, previous)
         print(file=sys.stderr)
+
+
+def _process(kb: KnowledgeBase, doc_id: str) -> dict[str, Any]:
+    with _interruptible("páginas") as (cancel, progress):
+        kb.process(doc_id, cancel=cancel, progress=progress)
     return _summary(kb, doc_id)
+
+
+def _embed(kb: KnowledgeBase) -> dict[str, Any]:
+    """Vectors for new or changed chunks; reports the measured memory peak."""
+    try:
+        embedder = semantic.Embedder(kb.directory)
+    except semantic.SemanticUnavailable as exc:
+        raise KnowledgeError(str(exc)) from None
+    with _interruptible("trechos") as (cancel, progress):
+        result = semantic.index_embeddings(
+            kb, embedder, cancel=cancel, progress=progress
+        )
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # KiB on Linux
+    return {**result, "peak_memory_mb": round(peak / 1024)}
 
 
 def run(args: argparse.Namespace) -> object:
@@ -253,7 +300,9 @@ def run(args: argparse.Namespace) -> object:
         "sync",
         "evaluate",
         "structure",
+        "answer",
         "ask",
+        "embed",
     }:
         recovered = kb.recover_interrupted()
         if recovered:
@@ -276,6 +325,10 @@ def run(args: argparse.Namespace) -> object:
         return kb.list_documents()
     if action == "sync":
         return kb.sync_text_sources(catalog.builtin_sources())
+    if action == "answer":
+        return _answer(kb, args)
+    if action == "embed":
+        return _embed(kb)
     if action == "check":
         return kb.check_index()
     if action == "search":
@@ -283,9 +336,15 @@ def run(args: argparse.Namespace) -> object:
     if action == "reindex":
         return kb.reindex(args.id)
     if action == "evaluate":
-        from netatlas.atlas.evaluation import compare_rewrite, evaluate
+        from netatlas.atlas.evaluation import compare_modes, compare_rewrite, evaluate
 
         kb.get(args.id)
+        if args.modes:
+            try:
+                finder = semantic.SemanticSearch(kb.directory)
+                return compare_modes(kb, args.id, finder)
+            except semantic.SemanticUnavailable as exc:
+                raise KnowledgeError(str(exc)) from None
         if args.rewrite:
             return compare_rewrite(kb, args.id, _client(args))
         return evaluate(kb, args.id)

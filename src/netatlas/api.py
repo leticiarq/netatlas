@@ -52,7 +52,8 @@ from netatlas.api_schemas import (
 from netatlas.api_settings import Settings
 from netatlas.atlas.api import build_router as build_atlas_router
 from netatlas.atlas.llm import OllamaClient
-from netatlas.atlas.service import AtlasService
+from netatlas.atlas.semantic import SemanticSearch
+from netatlas.atlas.service import AtlasService, available_memory_mb
 from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
 from netatlas.inventory import _save as save_inventory
@@ -349,7 +350,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 else None
             )
             app.state.atlas = AtlasService(
-                settings.knowledge_path, enabled=settings.atlas_enabled, client=client
+                settings.knowledge_path,
+                enabled=settings.atlas_enabled,
+                client=client,
+                semantic=SemanticSearch(
+                    settings.knowledge_path, memory=available_memory_mb
+                )
+                if settings.atlas_semantic_enabled
+                else None,
             )
             yield
 
