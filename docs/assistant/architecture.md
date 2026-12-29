@@ -147,12 +147,22 @@ estão nos conjuntos de avaliação.
 | Manter carregado | 2 min | `NETATLAS_ATLAS_KEEP_ALIVE` |
 | Modo assistente | ativado | `NETATLAS_ATLAS_AI_ENABLED` |
 
-Antes de cada geração o backend lê `MemAvailable` em `/proc/meminfo`: com o
-modelo descarregado exige 3 GB livres (0,5 GB se já estiver carregado); abaixo
-disso recusa com uma mensagem que sugere o modo consulta. Motivo: em
-28/12/2026, com outros programas ocupando a memória e o swap, o kernel encerrou
-o `llama-server` por falta de memória (OOM) durante a avaliação; carregar o
-modelo nessas condições pode levar o kernel a encerrar outro processo.
+Antes de cada geração o backend lê `MemAvailable` em `/proc/meminfo`
+(`service.ensure_memory`, usado pela API e pela CLI):
+
+- modelo descarregado: exige 3 GB livres;
+- modelo carregado: exige 1,5 GB; abaixo disso descarrega o modelo e volta a
+  exigir 3 GB;
+- se a memória não for suficiente, recusa com uma mensagem que sugere o modo
+  consulta (HTTP 503 na API).
+
+Motivo medido em 28/12/2026: o `llama-server` iniciado pelo Ollama 0.40.14
+guarda em RAM o estado de prompts anteriores ("prompt cache", cerca de
+250 MiB por prompt de ~2.300 tokens, limite padrão de 8 GiB, sem variável de
+ambiente documentada para reduzi-lo). Após 8 prompts distintos o processo
+chegou a 4,1 GB e, com outros programas ocupando a memória e o swap, o kernel
+o encerrou por falta de memória (OOM) três vezes durante a avaliação.
+Descarregar o modelo libera esse cache; o servidor do Ollama continua ativo.
 
 Uma geração por vez, na mesma trava do OCR e da indexação; antes de um
 processamento de documento o modelo é descarregado. Cancelar fecha o fluxo e o

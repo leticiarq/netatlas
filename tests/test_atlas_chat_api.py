@@ -230,8 +230,30 @@ def test_low_memory_refuses_to_load_the_model(app_client):
 def test_a_loaded_model_needs_less_free_memory(app_client):
     model = with_model(app_client, FakeClient())
     model.status = lambda: {"available": True, "loaded": True}
-    app_client.app.state.atlas.memory = lambda: 900
+    app_client.app.state.atlas.memory = lambda: 1800
     assert events(ask(app_client, "O que é ARP?"))[-1]["type"] == "done"
+    assert model.unloaded == 0
+
+
+def test_low_memory_with_the_model_loaded_releases_it_first(app_client):
+    # llama-server keeps earlier prompts in RAM (~250 MiB each); unloading the
+    # model frees them. The generation goes on only if memory comes back.
+    model = with_model(app_client, FakeClient())
+    model.status = lambda: {"available": True, "loaded": model.unloaded == 0}
+    readings = iter([900, 4200])
+    app_client.app.state.atlas.memory = lambda: next(readings)
+    assert events(ask(app_client, "O que é ARP?"))[-1]["type"] == "done"
+    assert model.unloaded == 1
+
+
+def test_low_memory_after_releasing_the_model_is_refused(app_client):
+    model = with_model(app_client, FakeClient())
+    model.status = lambda: {"available": True, "loaded": model.unloaded == 0}
+    app_client.app.state.atlas.memory = lambda: 900
+    response = ask(app_client, "O que é ARP?")
+    assert response.status_code == 503
+    assert "memória disponível insuficiente" in response.json()["error"]
+    assert model.unloaded == 1
 
 
 def test_available_memory_is_read_from_meminfo(tmp_path):

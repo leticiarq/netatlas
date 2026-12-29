@@ -154,3 +154,16 @@ def test_ask_uses_the_local_model_and_returns_verified_references(
     assert result[0]["references"][0]["id"] == "fonte-01"
     assert result[1]["conversation_id"] == result[0]["conversation_id"]
     assert fake.unloaded == 1
+
+
+def test_ask_refuses_when_memory_is_short(tmp_path, capsys, monkeypatch):
+    from test_atlas_chat_api import FakeClient
+
+    from netatlas.atlas import cli as atlas_cli
+    from netatlas.atlas import service
+
+    monkeypatch.setattr(atlas_cli, "OllamaClient", lambda **kwargs: FakeClient())
+    monkeypatch.setattr(service, "available_memory_mb", lambda: 1000)
+    with pytest.raises(SystemExit):
+        cli.main(["knowledge", "--dir", str(tmp_path / "kb"), "ask", "O que é ARP?"])
+    assert "memória disponível insuficiente" in capsys.readouterr().err

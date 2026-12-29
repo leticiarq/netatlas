@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
@@ -34,7 +34,10 @@ class Busy(Exception):
 # from other programs. Loading it with less free memory risks the kernel
 # killing some process, not necessarily Ollama.
 MIN_FREE_TO_LOAD_MB = 3000
-MIN_FREE_LOADED_MB = 500
+# With the model loaded, llama-server also keeps earlier prompts in RAM
+# (about 250 MiB each, up to 8 GiB by default in Ollama 0.40.14); below this
+# margin the model is unloaded first, which releases that cache.
+MIN_FREE_LOADED_MB = 1500
 
 
 def available_memory_mb(meminfo: Path = Path("/proc/meminfo")) -> int | None:
@@ -46,6 +49,34 @@ def available_memory_mb(meminfo: Path = Path("/proc/meminfo")) -> int | None:
     except (OSError, ValueError, IndexError):
         return None
     return None
+
+
+def ensure_memory(
+    client: OllamaClient, memory: Callable[[], int | None] | None = None
+) -> None:
+    """Refuse a generation that could exhaust RAM; release the model first.
+
+    Raises AtlasUnavailable with a message that points to query mode.
+    """
+    memory = memory or available_memory_mb
+    free = memory()
+    if free is None:
+        return
+    loaded = bool(client.status().get("loaded"))
+    needed = MIN_FREE_LOADED_MB if loaded else MIN_FREE_TO_LOAD_MB
+    if loaded and free < needed:
+        LOG.info("atlas_release_model free_mb=%d", free)
+        client.unload()
+        free = memory() or 0
+        needed = MIN_FREE_TO_LOAD_MB
+    if free < needed:
+        LOG.warning("atlas_low_memory free_mb=%d needed_mb=%d", free, needed)
+        raise AtlasUnavailable(
+            f"memória disponível insuficiente para o modelo local "
+            f"({free / 1024:.1f} GB livres; são necessários cerca de "
+            f"{needed / 1024:.1f} GB). Feche outros programas ou use o "
+            "modo consulta"
+        )
 
 
 class AtlasService:
@@ -222,20 +253,8 @@ class AtlasService:
             self.heavy.release()
 
     def _check_memory(self) -> None:
-        free = self.memory()
-        if free is None:
-            return
         assert self.client is not None
-        loaded = bool(self.client.status().get("loaded"))
-        needed = MIN_FREE_LOADED_MB if loaded else MIN_FREE_TO_LOAD_MB
-        if free < needed:
-            LOG.warning("atlas_low_memory free_mb=%d needed_mb=%d", free, needed)
-            raise AtlasUnavailable(
-                f"memória disponível insuficiente para o modelo local "
-                f"({free / 1024:.1f} GB livres; são necessários cerca de "
-                f"{needed / 1024:.1f} GB). Feche outros programas ou use o "
-                "modo consulta"
-            )
+        ensure_memory(self.client, self.memory)
 
     def cancel_generation(self) -> bool:
         current = self.generation
