@@ -73,8 +73,12 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Modo consulta sem IA; modo assistente com modelo local via Ollama (nuvem
   desativada, sem downloads, sem fallback externo), reformulação de perguntas
   insuficientes, referências validadas no backend.
-- Conversa, explicação de diagnósticos com confirmação, recomendações de
-  ferramentas, artigos e laboratórios.
+- Conversa, explicação de diagnósticos com confirmação, "Perguntar ao Atlas"
+  em artigos e protocolos, recomendações de ferramentas, artigos e laboratórios.
+- Consulta é o modo padrão; o modo com IA é identificado como experimental.
+- Melhorias futuras, sem compromisso de prazo: modelo de linguagem com maior
+  precisão; otimização da latência; busca semântica com embeddings; melhoria do
+  cancelamento; ampliação da integração com diagnósticos.
 - Detalhes, limites e avaliações em `docs/assistant/`.
 
 ## M09+ — Expansão guiada por uso

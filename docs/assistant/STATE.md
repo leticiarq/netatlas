@@ -38,14 +38,14 @@ de uso privado (U+E000–U+F8FF); 620 de 652 páginas com texto têm >20%.
 | --- | --- | --- |
 | 1 | Extração e avaliação do OCR | Concluída: 660 páginas por OCR, sem falhas (28/12/2026) |
 | 2 | Gerenciamento privado dos documentos | Implementado (3ea5782); correção de página impressa (369b9b6) |
-| 3 | Chunking e indexação FTS5 | Implementado e validado no livro (29a3eba, 80e26c8, b32218e) |
-| 4 | Recuperação e avaliação | Aprovada; seleção normalizada por origem (8cab26e) |
+| 3 | Chunking e indexação FTS5 | Implementado e validado no livro (29a3eba, 9ffb4c2, 9c00678) |
+| 4 | Recuperação e avaliação | Aprovada; seleção normalizada por origem (a061a7a) |
 | 5 | Modo consulta | API, CLI e interface (876e4b1, e260dc4) |
-| 6 | Integração Ollama | Implementada (623b046); proteção de memória (ef79971, 02f6bf8) |
-| 7 | RAG e referências | Implementado (623b046, 9253ce3, 655d684, f94a440) |
-| 8 | Interface gráfica | Conversa, consulta, base de conhecimento (87b60b7) |
-| 9 | Integração educacional e diagnósticos | Recomendações; "Explicar resultado com Atlas" nos resultados de diagnóstico e de segurança (87b60b7) |
-| 10 | Testes, documentação e auditoria | Concluída em 28/12/2026; aguardando revisão da desenvolvedora |
+| 6 | Integração Ollama | Implementada (a1b8e7d); proteção de memória (f54bac6, 42b45b5) |
+| 7 | RAG e referências | Implementado (a1b8e7d, 19f98a8, b70a0ab, 1e83fe6) |
+| 8 | Interface gráfica | Conversa, consulta, base de conhecimento (0d7b229) |
+| 9 | Integração educacional e diagnósticos | Recomendações; "Explicar resultado com Atlas" nos resultados de diagnóstico e de segurança (0d7b229) |
+| 10 | Testes, documentação e auditoria | Concluída; primeira versão aprovada em 28/12/2026, ajustes finais abaixo |
 
 ## Ambiente verificado (28/12/2026, após intervenção da desenvolvedora)
 
@@ -221,7 +221,7 @@ termo técnico — limite da busca lexical).
 - API: `GET /atlas/model`, `POST /atlas/chat` (NDJSON), `/chat/cancel`,
   `/diagnostic/preview`, `DELETE /atlas/conversations/{id}`.
 - CLI: `netatlas knowledge ask PERGUNTA [--then MSG]`, `evaluate ID --rewrite`.
-- Interface: abas Conversa / Consulta (sem IA) / Base de conhecimento;
+- Interface: abas Consulta (sem IA) / Conversa (IA experimental) / Base de conhecimento;
   "Explicar resultado com Atlas" com prévia e confirmação dos campos.
 
 ### Avaliações
@@ -236,18 +236,18 @@ termo técnico — limite da busca lexical).
 ### Defeitos encontrados na avaliação real e corrigidos com testes
 
 - OOM do `llama-server` (4 vezes): cache de prompts do Ollama em RAM →
-  verificação de memória e liberação do modelo (02f6bf8). Depois: 0 OOM.
+  verificação de memória e liberação do modelo (42b45b5). Depois: 0 OOM.
 - Essa verificação media a memória cedo demais e recusava respostas que
-  cabiam (508e87b): espera de até 5 s pela saída do processo.
+  cabiam (527637b): espera de até 5 s pela saída do processo.
 - A suíte do navegador dependia da memória livre da máquina: isolada.
 - O modelo simulou um `ping` com resultado inventado → resposta fixa do
-  sistema, sem o modelo (f94a440).
-- Resposta cortada pela morte do modelo exibida como completa (655d684).
-- Trechos longos copiados do livro (655d684); laços de repetição (ef79971).
+  sistema, sem o modelo (1e83fe6).
+- Resposta cortada pela morte do modelo exibida como completa (b70a0ab).
+- Trechos longos copiados do livro (b70a0ab); laços de repetição (f54bac6).
 
 ### Testes
 
-| Suíte | Baseline (etapa 5) | Final (28/12/2026) |
+| Suíte | Baseline (etapa 5) | Etapa 10 (28/12/2026) |
 | --- | --- | --- |
 | pytest | 505 | 610 (279 do Atlas), 0 falhas |
 | npm test | 47 | 49, 0 falhas |
@@ -258,26 +258,51 @@ As suítes usam modelos simulados (FakeModel/FakeClient em Python,
 SyntheticModel no Playwright) e não fazem operações de rede. Resultados com o
 modelo real estão somente em `answer-evaluation.md`.
 
-## Pendências
+## Ajustes finais da primeira versão (28/12/2026)
 
-- "Explicar resultado com Atlas" existe nos resultados da página de
-  diagnósticos e da verificação de segurança; dispositivos, monitoramento e
-  análise de pacotes não têm o botão.
-- "Perguntar ao Atlas" nas páginas educacionais não foi implementado.
+Aprovada pela desenvolvedora como primeira versão funcional. Depois disso:
+
+- Histórico local da branch reescrito (não publicado) para retirar um trecho
+  do livro usado em um teste; o conteúdo final dos arquivos não mudou e os
+  hashes citados aqui são os novos.
+- "Perguntar ao Atlas" em artigos e protocolos.
+- Consulta como modo padrão; conversa com IA marcada como experimental, com
+  aviso de possíveis erros.
+- Markdown das respostas e dos trechos do NetAtlas exibido sem marcação crua;
+  citação cortada no fim (`[fonte-0`) removida.
+
+Regressão final: pytest 626 (295 do Atlas), npm test 56, Playwright 19, ruff,
+ESLint, Prettier e build, todos sem falhas. A avaliação das 37 respostas não
+foi repetida. O contexto da página de estudo foi testado com modelos
+simulados, não com o modelo real: na hora da conferência havia cerca de 2,3 GB
+livres, menos que os 3 GB exigidos para carregá-lo.
+
+## Limitações conhecidas
+
+- Qualidade técnica limitada do modelo de 2B: 27 de 35 respostas parciais ou
+  incorretas na avaliação.
 - O cancelamento é imediato na tela, mas o servidor só para no próximo token.
   Se a pessoa cancelar durante a leitura do prompt (20–50 s), uma nova
   pergunta recebe "o Atlas está ocupado" até ela terminar (observado com o
   modelo real).
-- Uma resposta cortada pelo limite pode terminar com um pedaço de citação
-  (`[fonte-0`); o aviso de interrupção aparece.
+- "Explicar resultado com Atlas" existe nos resultados da página de
+  diagnósticos e da verificação de segurança; dispositivos, monitoramento e
+  análise de pacotes não têm o botão.
 - O critério de evidência insuficiente dispara em quase toda pergunta longa
   em linguagem natural.
-- Qualidade técnica limitada do modelo de 2B (ver avaliação); um modelo
-  maior exige autorização para download e mais memória.
 - Números de figura citados pelo modelo não são verificados.
-- Evoluções futuras, sem compromisso: embeddings locais, modelo maior,
-  ajuste do RAG e do desempenho.
-- Trechos do NetAtlas na consulta mostram marcação Markdown crua (`**`).
+- Fórmulas aparecem como texto simples.
 - Limitar o cache de prompts do `llama-server` exigiria mudança no serviço
   do Ollama (sem variável documentada em 0.40.14); decisão da desenvolvedora.
 - Node local 20.20.2 abaixo do requisito `>=22.18.0` (requisito mantido).
+
+## Melhorias futuras
+
+Registradas a pedido da desenvolvedora, sem compromisso de prazo. Um modelo
+maior ou embeddings exigem autorização para download.
+
+- Modelo de linguagem com maior precisão.
+- Otimização da latência.
+- Busca semântica com embeddings.
+- Melhoria do cancelamento.
+- Ampliação da integração com diagnósticos.

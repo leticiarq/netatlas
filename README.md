@@ -95,14 +95,17 @@ na memória da aba. Instalação, telas, identidade visual, testes e limitaçõe
 O Atlas consulta uma base de conhecimento privada e local (livros importados
 pela CLI e conteúdos do NetAtlas) e mostra referências verificáveis.
 
-- **Modo consulta** (`#atlas/consulta`, `netatlas knowledge search`): busca
+- **Modo consulta** (padrão; `#atlas`, `netatlas knowledge search`): busca
   SQLite FTS5, sem IA.
-- **Modo assistente** (`#atlas`, `netatlas knowledge ask`): respostas de um
+- **Modo assistente, experimental** (`#atlas/conversa`, `netatlas knowledge ask`): respostas de um
   modelo executado pelo [Ollama](https://ollama.com) no próprio computador,
   com a nuvem desativada (`OLLAMA_NO_CLOUD=1`). O NetAtlas não instala o
   Ollama nem baixa modelos; o padrão é `qwen3-vl:2b-instruct`, que precisa
   estar instalado. Sem o Ollama, o restante do NetAtlas funciona normalmente.
   O Atlas explica e recomenda; não executa comandos nem operações de rede.
+
+Os artigos e protocolos têm o botão "Perguntar ao Atlas", que abre a conversa
+com a página atual como contexto.
 
 Requisitos medidos com o modelo padrão em um notebook com 8 GB de RAM: cerca
 de 3 GB livres para carregá-lo, primeiro trecho da resposta em ~30 s (~3 s em

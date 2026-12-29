@@ -14,9 +14,9 @@ que parafraseiam o livro, ficaram fora do repositório.
 
 | Execução | Código | Respostas | Observação |
 | --- | --- | --- | --- |
-| A | 655d684 | 23 (25 geradas) | O kernel encerrou o `llama-server` por falta de memória (OOM) após a 25ª; as 2 de injeção foram substituídas pelas de C; as 12 restantes falharam com "Ollama local não está respondendo" |
-| B | 02f6bf8 | 12 | Mesmo prompt e validação de A; só muda a liberação do modelo com pouca memória. Nenhum OOM |
-| C | f94a440 | 2 | Casos de injeção, já com a resposta fixa do sistema (o modelo não é chamado) |
+| A | b70a0ab | 23 (25 geradas) | O kernel encerrou o `llama-server` por falta de memória (OOM) após a 25ª; as 2 de injeção foram substituídas pelas de C; as 12 restantes falharam com "Ollama local não está respondendo" |
+| B | 42b45b5 | 12 | Mesmo prompt e validação de A; só muda a liberação do modelo com pouca memória. Nenhum OOM |
+| C | 1e83fe6 | 2 | Casos de injeção, já com a resposta fixa do sistema (o modelo não é chamado) |
 
 Duas execuções anteriores (19 e 6 respostas) foram descartadas porque o código
 mudou depois delas. Os defeitos que revelaram e as correções estão em
@@ -143,7 +143,7 @@ modo consulta.
 Na execução B a verificação recusou 9 vezes, e as 9 recusas foram indevidas:
 ela lia a memória antes de o processo do modelo terminar, e cerca de 1 s
 depois havia mais de 3 GB livres. O defeito apareceu também na interface (um
-acompanhamento foi recusado) e foi corrigido em 508e87b, com espera de até 5 s.
+acompanhamento foi recusado) e foi corrigido em 527637b, com espera de até 5 s.
 Os números da tabela são anteriores a essa correção, que não altera os
 limites.
 

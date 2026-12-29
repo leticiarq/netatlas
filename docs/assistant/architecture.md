@@ -4,8 +4,9 @@ O Atlas é o assistente de Redes de Computadores do NetAtlas. Ele tem dois modos
 
 - **Consulta** — pesquisa na base de conhecimento local e mostra onde cada
   assunto está (livro, capítulo, seção, páginas, artigos do NetAtlas). Funciona
-  sem nenhum modelo de IA e não se apresenta como IA generativa.
-- **Assistente** — usa um modelo local executado pelo Ollama para redigir uma
+  sem nenhum modelo de IA e não se apresenta como IA generativa. É o modo
+  padrão da interface (`#atlas`); a conversa fica em `#atlas/conversa`.
+- **Assistente (experimental)** — usa um modelo local executado pelo Ollama para redigir uma
   explicação original a partir de poucos trechos recuperados, com referências
   verificáveis. É opcional: sem Ollama, o NetAtlas e o modo consulta continuam
   funcionando.
@@ -113,6 +114,25 @@ com URL ou fora do padrão são descartados. Os termos aparecem na interface. A
 resposta sempre é gerada para a pergunta original. Os exemplos do prompt de
 reformulação tratam de multiplexação e de correio eletrônico, assuntos que não
 estão nos conjuntos de avaliação.
+
+### Conteúdo em estudo
+
+"Perguntar ao Atlas", nos artigos e protocolos, usa a mesma passagem em memória
+dos diagnósticos (`atlas-handoff.js`) e abre a conversa com a página como
+contexto; nada é enviado antes de a pessoa escrever a pergunta. O pedido leva
+só a rota (`content`); o backend a procura no catálogo (`catalog.study_page`) e
+recusa rotas desconhecidas (HTTP 422). O título vira o assunto de perguntas
+vagas ("explique este conteúdo") e um trecho da página fica sempre entre as
+fontes, depois dos mais relevantes. Sem o modelo, o link para a consulta leva o
+título como termo de pesquisa.
+
+### Apresentação da resposta
+
+`atlas/answer-text.js` converte o Markdown do modelo em dados (listas, ênfase,
+código, citações) e o React os exibe como texto, sem HTML. Links escritos pelo
+modelo ficam só com o rótulo; LaTeX vira texto simples, sem renderizador de
+fórmulas. Cada resposta do modelo traz o aviso de IA experimental, e a
+classificação diz o que ela cita, não que está correta.
 
 ### Validação da resposta (`rag.validate_answer`)
 
