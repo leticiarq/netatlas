@@ -143,6 +143,8 @@ with (
     patch.object(api.monitoring, "_collect", synthetic_sample),
     patch.object(api.protocols, "tls_check", synthetic_tls),
     patch.object(api, "OllamaClient", SyntheticModel),
+    # The synthetic model needs no RAM: do not depend on the host's free memory.
+    patch("netatlas.atlas.service.available_memory_mb", lambda: 8000),
 ):
     settings = Settings(
         state_dir=Path(directory),
