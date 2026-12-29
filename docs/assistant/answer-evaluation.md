@@ -1,5 +1,9 @@
 # Atlas — avaliação das respostas com o modelo local
 
+> Registro histórico (28/12/2026) das respostas do modelo local de 2B, que deixou
+> de ser usado por padrão. O Atlas Conhecimento não gera texto; ver
+> `retrieval-evaluation.md`.
+
 Data: 28/12/2026. Modelo `qwen3-vl:2b-instruct` (Q4_K_M, 1,93 GB) no Ollama
 0.40.14 local, nuvem desativada. Máquina: i5-1235U, 7,5 GiB de RAM, 4 GiB de
 swap, com outros projetos em execução (pilha Docker com workers Celery e

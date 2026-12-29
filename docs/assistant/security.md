@@ -36,13 +36,37 @@ prompt de sistema fica no backend. Na interface, o texto vindo da API (inclusive
 o do modelo) é renderizado como texto, sem HTML. Somente rotas internas `#…` do
 catálogo gerado viram links.
 
-## Modelo local
+## Busca semântica
+
+- O modelo de embeddings roda no processo do NetAtlas, na CPU. Nenhum trecho,
+  pergunta ou vetor sai do computador, e o NetAtlas não faz downloads.
+- Os arquivos do modelo são conferidos por SHA-256 antes de carregar.
+- Os vetores ficam na mesma base privada (`0600`). Trate-os como dados do livro:
+  é possível inferir assuntos a partir deles.
+- Com menos de 700 MB livres o modelo não é carregado; a busca textual responde.
+
+## Provedores externos
+
+Nenhum está integrado. O Atlas IA vem desligado e não há troca automática para
+outro provedor. O código trata qualquer provedor como externo, a menos que ele
+se declare local. Um externo:
+
+- recebe só trechos de conteúdos do NetAtlas, nunca do livro;
+- não recebe diagnósticos;
+- recebe a pergunta e o histórico com endereços IPv4, IPv6 e MAC removidos.
+
+A remoção cobre endereços. Nomes de máquinas, senhas ou outros dados que a
+pessoa digitar na pergunta não são reconhecidos; isso precisa ser resolvido ou
+avisado na tela antes de integrar um provedor. Chaves de API ficariam somente no
+ambiente do servidor, nunca no frontend ou no Git.
+
+## Modelo local (experimental, desligado por padrão)
 
 - Somente Ollama em `http://` loopback; proxies do ambiente são ignorados;
   nomes de modelos de nuvem (`…cloud`) e entradas remotas da lista do Ollama
   são recusados. Não há fallback externo nem download de modelos.
-- Sem o modelo, o modo assistente informa a indisponibilidade e o modo
-  consulta continua funcionando. Nenhuma resposta simulada é apresentada como
+- Sem o modelo, o Atlas IA informa a indisponibilidade e o Atlas
+  Conhecimento continua funcionando. Nenhuma resposta simulada é apresentada como
   gerada pelo modelo.
 
 ## Diagnósticos compartilhados
@@ -51,8 +75,9 @@ catálogo gerado viram links.
 campos escalares limitados (profundidade 3, 15 itens por lista, 160 caracteres
 por texto) e descarta chaves de segredos e dados brutos (token, senha, cookie,
 cabeçalhos, corpo, payload, certificados). A interface mostra exatamente esses
-campos e só os envia ao modelo depois da confirmação. A passagem para a
-conversa fica em memória, sem `localStorage`/`sessionStorage`.
+campos e só os usa depois da confirmação. No Atlas Conhecimento eles servem
+para localizar conteúdos; a interpretação é feita no navegador. A passagem para
+o Atlas fica em memória, sem `localStorage`/`sessionStorage`.
 
 ## Limites de autonomia
 

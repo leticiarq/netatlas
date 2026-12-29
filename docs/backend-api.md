@@ -56,6 +56,9 @@ para alterar credenciais, redes, portas, bind, CORS ou limites do servidor.
 | `NETATLAS_REQUESTS_PER_MINUTE` | 60; janela global de 60 s, 1–600, incluindo tentativas inválidas e documentação. Reinicia ao reiniciar o servidor. |
 | `NETATLAS_MAX_BODY_BYTES` | 2.000.000; teto 1.024–4.000.000 bytes, aplicado também a corpos em chunks. |
 | `NETATLAS_RETENTION_ROWS` | 1000 por tabela pública, ajustável 1–10000. |
+| `NETATLAS_ATLAS_ENABLED` | true; rotas do Atlas. |
+| `NETATLAS_ATLAS_SEMANTIC_ENABLED` | true; usa a busca semântica quando o extra, o modelo e os vetores existem. Com false, só a busca textual. |
+| `NETATLAS_ATLAS_AI_ENABLED` | false; Atlas IA com o provedor experimental (Ollama local). Ver [arquitetura do Atlas](assistant/architecture.md). |
 
 Definir CIDRs/portas é a autorização explícita do operador para sondar recursos
 próprios ou autorizados. A autenticação identifica quem possui o token; não

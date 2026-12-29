@@ -118,6 +118,36 @@ das vagas para o NetAtlas enquanto houver trechos do livro", foi substituída;
 ela permitia 3 trechos do NetAtlas quando o livro tinha poucos trechos
 relevantes, como na pergunta sobre CIDR.)
 
+## Busca semântica (opcional)
+
+Requer o extra `semantic` (NumPy, ONNX Runtime e tokenizers; ~154 MB em disco,
+sem PyTorch) e um processador x86-64 com AVX2. O NetAtlas não baixa o modelo.
+Para instalá-lo, sempre desta revisão:
+
+```sh
+pip install -e '.[api,semantic]'
+DIR=~/.local/state/netatlas/knowledge/models/granite-embedding-97m-multilingual-r2
+URL=https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/resolve/d0638e6c9b1f30388df3fd3187951b547c422883
+mkdir -p -m 700 "$DIR"
+curl -fL -o "$DIR/model_quint8_avx2.onnx" "$URL/onnx/model_quint8_avx2.onnx"
+curl -fL -o "$DIR/tokenizer.json" "$URL/tokenizer.json"
+netatlas knowledge embed
+```
+
+São 124 MB, licença Apache-2.0. O SHA-256 dos dois arquivos é conferido ao
+carregar; um arquivo diferente é recusado.
+
+- `embed` processa um trecho por vez e grava a cada 16. `Ctrl-C` interrompe e a
+  próxima execução continua de onde parou.
+- Cada vetor é identificado pelo conteúdo do trecho. Só textos novos ou
+  alterados são processados, e reindexar um documento igual não custa nada.
+- Índice remissivo, sumário e bibliografia não recebem vetor.
+- Remover um documento apaga também os seus vetores.
+- A tabela `embeddings` é criada ao abrir a base, sem alterar as existentes.
+
+Medido em 29/12/2026 (i5-1235U, 2.746 trechos, com outros programas abertos):
+10 min 8 s, pico de 407 MB no processo e +4,4 MB na base.
+
 ## Comandos
 
 | Comando | Efeito |
@@ -128,9 +158,12 @@ relevantes, como na pergunta sobre CIDR.)
 | `knowledge reindex ID` | Recria os trechos a partir das páginas já extraídas (sem OCR). |
 | `knowledge enable/disable ID` | Inclui ou exclui o documento das pesquisas. |
 | `knowledge remove ID --yes` | Apaga a cópia privada, as páginas e os trechos. |
-| `knowledge search "pergunta"` | Modo consulta pela CLI. |
+| `knowledge answer "pergunta"` | Resposta estruturada do Atlas Conhecimento. |
+| `knowledge search "pergunta"` | Só a busca textual. |
+| `knowledge embed` | Gera os vetores que faltam para a busca semântica. |
 | `knowledge check` | Verificação de integridade do FTS5. |
 | `knowledge evaluate ID` | Avalia a recuperação contra o sumário do livro. |
 | `knowledge structure ID` | Seções do corpo com páginas e inconsistências em relação ao sumário. |
-| `knowledge ask "pergunta" [--then "acompanhamento"]` | Modo assistente pela CLI (Ollama local). |
+| `knowledge ask "pergunta" [--then "acompanhamento"]` | Atlas IA experimental pela CLI (Ollama local). |
+| `knowledge evaluate ID --modes` | Compara as buscas textual, semântica e híbrida. |
 | `knowledge evaluate ID --rewrite` | Compara a busca textual com a busca com reformulação pelo modelo local. |

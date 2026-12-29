@@ -95,24 +95,27 @@ na memória da aba. Instalação, telas, identidade visual, testes e limitaçõe
 O Atlas consulta uma base de conhecimento privada e local (livros importados
 pela CLI e conteúdos do NetAtlas) e mostra referências verificáveis.
 
-- **Modo consulta** (padrão; `#atlas`, `netatlas knowledge search`): busca
-  SQLite FTS5, sem IA.
-- **Modo assistente, experimental** (`#atlas/conversa`, `netatlas knowledge ask`): respostas de um
-  modelo executado pelo [Ollama](https://ollama.com) no próprio computador,
-  com a nuvem desativada (`OLLAMA_NO_CLOUD=1`). O NetAtlas não instala o
-  Ollama nem baixa modelos; o padrão é `qwen3-vl:2b-instruct`, que precisa
-  estar instalado. Sem o Ollama, o restante do NetAtlas funciona normalmente.
-  O Atlas explica e recomenda; não executa comandos nem operações de rede.
+- **Atlas Conhecimento** (padrão; `#atlas`, `netatlas knowledge answer`): monta
+  respostas com textos que já existem no NetAtlas — definição, funcionamento,
+  comparação, diagrama, laboratório, ferramenta — e indica onde o assunto está
+  no livro. Funciona offline, sem modelo de linguagem e sem Ollama.
+- **Atlas IA** (opcional, desligado): interface para um provedor generativo.
+  Nenhum vem configurado. A integração antiga com o Ollama local continua no
+  código como experimental e só funciona com `NETATLAS_ATLAS_AI_ENABLED=true`.
 
-Os artigos e protocolos têm o botão "Perguntar ao Atlas", que abre a conversa
-com a página atual como contexto.
+A busca textual (SQLite FTS5) está sempre disponível. A busca semântica é um
+extra opcional (`pip install -e '.[api,semantic]'`) com um modelo de embeddings
+de 124 MB executado na CPU; ela só ordena trechos, não escreve texto. O NetAtlas
+não baixa modelos: veja [como instalar](docs/assistant/knowledge-base.md#busca-semântica-opcional).
 
-Requisitos medidos com o modelo padrão em um notebook com 8 GB de RAM: cerca
-de 3 GB livres para carregá-lo, primeiro trecho da resposta em ~30 s (~3 s em
-acompanhamentos, se o modelo continuar carregado), resposta completa em
-~1,5 min. As respostas
-podem conter erros técnicos mesmo quando citam fontes; confira as
-referências. Avaliação em [respostas](docs/assistant/answer-evaluation.md).
+Medido em um notebook com 8 GB de RAM: API em repouso com 58 MiB, pico de
+511 MiB na primeira pergunta semântica e resposta em ~0,2 s (~2,4 s quando o
+modelo precisa ser carregado). Avaliação da
+[recuperação](docs/assistant/retrieval-evaluation.md).
+
+O Atlas explica e recomenda; não executa comandos nem operações de rede. Os
+artigos e protocolos têm o botão "Perguntar ao Atlas", que o abre com a página
+atual como contexto.
 
 Importação de um PDF próprio: `netatlas knowledge import ARQUIVO.pdf --title …
 --author … --process`. O PDF, o texto extraído e o índice ficam em

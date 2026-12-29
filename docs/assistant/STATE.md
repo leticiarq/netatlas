@@ -277,7 +277,60 @@ foi repetida. O contexto da página de estudo foi testado com modelos
 simulados, não com o modelo real: na hora da conferência havia cerca de 2,3 GB
 livres, menos que os 3 GB exigidos para carregá-lo.
 
+## Atlas Conhecimento sem modelo de linguagem (29/12/2026)
+
+Refatoração pedida pela desenvolvedora: o modelo local consumia memória demais e
+respondia devagar e com erros. A base não foi refeita: mesmas 660 páginas, 1.851
+trechos do livro e 1.078 do NetAtlas, sem novo OCR.
+
+- `semantic.py`: Granite Embedding 97M R2 (Apache-2.0, ONNX uint8), autorizado
+  em 29/12/2026 como extra opcional. 2.746 trechos com vetor; 183 de índice,
+  sumário e bibliografia ficam de fora.
+- `answers.py`: classificação e resposta estruturada.
+- `llm.AnswerProvider`: interface do Atlas IA. `NETATLAS_ATLAS_AI_ENABLED` passou
+  a `false`. O código do Ollama ficou como experimental e nenhum modelo
+  instalado foi apagado.
+- Interface: Atlas Conhecimento como padrão; aba do Atlas IA só com provedor
+  configurado. "Perguntar ao Atlas" e "Explicar resultado com Atlas" abrem o
+  Atlas Conhecimento.
+
+### Medições na API real (i5-1235U, 7,5 GiB de RAM)
+
+| | Antes (qwen3-vl 2B) | Agora |
+| --- | --- | --- |
+| API em repouso | não medido | 58 MiB |
+| Durante buscas textuais | não medido | 62 MiB |
+| Pico na pergunta | ~2,7 GB só do modelo | 511 MiB no total (+453) |
+| 2 min depois | — | 129 MiB |
+| Tempo por resposta | ~84 s (1º trecho ~30 s) | ~0,19 s; 2,4 s ao carregar |
+| Livre exigido | 3 GB | 0,7 GB (senão, busca textual) |
+
+Arquivos adicionais: modelo 124 MB, dependências ~154 MB, vetores +4,4 MB na base.
+
+Recuperação (86 perguntas): seção certa em 1º lugar de 44 para 57; encontrada de
+64 para 75. Detalhes em `retrieval-evaluation.md`.
+
+### Testes
+
+pytest 697, npm test 58, Playwright 20, ruff check e format, ESLint, Prettier e
+build, sem falhas. Os testes usam um modelo de embeddings simulado; o modelo real
+foi usado só nas medições e na avaliação.
+
 ## Limitações conhecidas
+
+Atlas Conhecimento:
+
+- Paráfrases distantes ainda falham: 11 das 86 perguntas não trazem a seção
+  esperada do livro, e em linguagem cotidiana a página escolhida às vezes é a
+  errada, nem sempre com aviso.
+- A separação entre "assunto de redes" e "outro assunto" é estreita (0,751 contra
+  0,749 de similaridade) e foi calibrada com poucas perguntas.
+- As respostas dependem do que existe nos conteúdos do NetAtlas; do livro só
+  aparecem a localização e excertos curtos.
+- A busca semântica exige AVX2 e foi testada apenas em Linux x86-64.
+- Depois de liberar o modelo, o processo fica com ~70 MiB a mais que no início.
+
+Atlas IA experimental (desligado por padrão):
 
 - Qualidade técnica limitada do modelo de 2B: 27 de 35 respostas parciais ou
   incorretas na avaliação.
@@ -298,11 +351,9 @@ livres, menos que os 3 GB exigidos para carregá-lo.
 
 ## Melhorias futuras
 
-Registradas a pedido da desenvolvedora, sem compromisso de prazo. Um modelo
-maior ou embeddings exigem autorização para download.
+Sem compromisso de prazo.
 
-- Modelo de linguagem com maior precisão.
-- Otimização da latência.
-- Busca semântica com embeddings.
-- Melhoria do cancelamento.
+- Provedor generativo externo, com aprovação e verificação prévia de custo,
+  limites, termos e privacidade.
+- Paráfrases distantes.
 - Ampliação da integração com diagnósticos.

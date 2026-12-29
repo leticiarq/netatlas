@@ -158,3 +158,68 @@ original é suficiente (nenhuma das 19 de referência foi reformulada). Ela não
 resolve as paráfrases mais distantes e às vezes piora a posição. Uma busca
 semântica local (modelo de embeddings) continua sendo a alternativa, mas
 depende de download e de autorização.
+
+## Busca textual, semântica e híbrida (29/12/2026)
+
+`netatlas knowledge evaluate ID --modes`, com o Granite Embedding 97M R2 e os
+limites do Atlas Conhecimento (8 resultados). Régua automática: posição, entre
+os trechos **do livro**, do primeiro que está em uma seção esperada. Conteúdos
+do NetAtlas não contam, então a régua subestima a utilidade da resposta.
+
+Cada célula traz: 1º lugar / até 3º / encontrado.
+
+| Conjunto | Perguntas | Textual | Semântica | Híbrida |
+| --- | --- | --- | --- | --- |
+| Referência | 19 | 15 / 18 / 19 | 17 / 17 / 18 | **18 / 18 / 19** |
+| Variantes | 28 | 18 / 24 / 24 | 21 / 24 / 28 | **22 / 27 / 27** |
+| Novas (linguagem cotidiana) | 17 | 3 / 10 / 11 | 7 / 9 / 11 | **7 / 11 / 12** |
+| Validação | 12 | 5 / 5 / 5 | 2 / 5 / 8 | **6 / 7 / 8** |
+| Generalização (escritas em 29/12) | 10 | 3 / 4 / 5 | 5 / 8 / 9 | **4 / 7 / 9** |
+| **Total** | **86** | **44 / 61 / 64** | **52 / 63 / 74** | **57 / 70 / 75** |
+
+Em relação à busca textual, a híbrida melhorou 26 perguntas, piorou 5 e manteve
+55. Nenhuma das 19 de referência piorou. Duas deixaram de ser encontradas:
+"Como garantir que os dados não foram alterados no caminho?" e "Por que dividir
+uma mensagem grande em pacotes menores?".
+
+Tempo mediano: textual 62 ms, semântica 52 ms, híbrida 160 ms (máximo 288 ms).
+
+### O que foi ajustado e quando
+
+- As 10 perguntas de generalização foram escritas antes da primeira execução.
+  Nela, com 6 resultados e a fusão sem separar origens, a híbrida já fazia
+  4 / 7 / 9 contra 3 / 4 / 5 da textual.
+- Essa execução mostrou o livro perdendo posições para textos curtos do
+  NetAtlas (referência em 1º lugar: 15 → 3). A fusão passou a contar posições
+  dentro de cada origem. Pesos e valores de k foram comparados nos cinco
+  conjuntos; como a diferença era pequena, ficaram os mais simples (pesos iguais, k = 10).
+- Portanto nenhum conjunto é totalmente independente do desenho final.
+- O corte de similaridade (0,755) fica logo acima do maior valor obtido por 8
+  perguntas de outros assuntos (0,749). A menor similaridade máxima de uma
+  pergunta de redes foi 0,751: a separação é estreita, e o corte foi calibrado
+  nessas mesmas 8 perguntas.
+
+### Perguntas que falhavam antes
+
+| Pergunta | Textual | Híbrida |
+| --- | --- | --- |
+| O que é uma rede de computadores? | 6º | 6º |
+| Como funciona o three-way handshake? | 2º | 1º |
+| O que é uma tabela de roteamento? | 3º | 1º |
+| Como funciona o DNS? | 1º | 1º |
+| Qual a diferença entre latência e throughput? | 1º | 1º |
+| Como os cabeçalhos são adicionados em cada camada? | não encontrado | 2º |
+| O que acontece quando o receptor não dá conta do volume de dados enviado? | não encontrado | 3º |
+| Como um computador obtém endereço IP automaticamente ao entrar na rede? | 1º | 1º |
+| Como vários dispositivos de casa compartilham um único IP público? | não encontrado | não encontrado |
+
+### Leitura das respostas estruturadas
+
+As 86 perguntas e as 8 de outros assuntos também foram lidas pela página
+escolhida. No conjunto de referência, a página corresponde ao assunto em todas.
+Nas perguntas em linguagem cotidiana ainda há escolhas ruins, por exemplo
+"O que impede que um pacote fique circulando para sempre na rede?" leva a
+"unidades de dados", e não ao TTL. O aviso de conteúdo próximo cobre parte
+desses casos, não todos: ele não aparece quando uma palavra comum da pergunta
+("pacote", "roteador") está no título da página. As 8 perguntas de outros
+assuntos ficam sem resposta.

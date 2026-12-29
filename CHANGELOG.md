@@ -2,6 +2,18 @@
 
 As mudanças relevantes do NetAtlas são registradas aqui. O projeto ainda não publicou uma versão.
 
+## Unreleased — Atlas Conhecimento
+
+- O Atlas responde sem modelo de linguagem: respostas estruturadas montadas com
+  artigos, protocolos, glossário e diagramas existentes, mais referências do
+  livro. `POST /api/v1/atlas/knowledge/answer`, `netatlas knowledge answer`.
+- Busca semântica local opcional (extra `semantic`, `netatlas knowledge embed`)
+  combinada com a busca textual, que continua disponível sozinha.
+- Valores escritos na pergunta ("10% de perda") e resultados de diagnóstico usam
+  a interpretação determinística existente.
+- **Mudança de padrão:** `NETATLAS_ATLAS_AI_ENABLED` agora é `false`. O Ollama
+  deixou de ser usado por padrão; a integração continua como experimental.
+
 ## Unreleased — Área educacional interativa
 
 - Grupos Conhecimento (Aprender, Protocolos, Laboratórios, Glossário,
