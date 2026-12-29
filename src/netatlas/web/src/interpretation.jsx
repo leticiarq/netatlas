@@ -8,10 +8,10 @@ const groups = [
   ["limits", "Limitações do diagnóstico"],
 ];
 
-/** Rule-based explanation shown under every diagnostic result. */
-export function Interpretation({ data }) {
+/** Rule-based explanation shown under every diagnostic result, or of a
+ *  `reading` already computed (a value written in an Atlas question). */
+export function Interpretation({ data, reading = interpret(data) }) {
   const id = useId();
-  const reading = interpret(data);
   if (!reading) return null;
   return (
     <section className="interpretation" aria-labelledby={id}>

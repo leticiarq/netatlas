@@ -11,6 +11,8 @@ from threading import Event
 
 from netatlas import __version__
 from netatlas.addressing import cidr, classify, from_binary, subnet, vlsm
+from netatlas.atlas import cli as knowledge_cli
+from netatlas.atlas.documents import KnowledgeError
 from netatlas.diagnostics import observed_rates, performance, ping, throughput
 from netatlas.discovery import devices, scan
 from netatlas.dns_protocol import dns_check
@@ -151,6 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     for action in (run, saved):
         action.add_argument("--state-file", type=Path)
     _add_protocol_parser(commands)
+    knowledge_cli.add_parser(commands)
     return parser
 
 
@@ -269,7 +272,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     try:
-        if args.command == "monitor":
+        if args.command == "knowledge":
+            result = knowledge_cli.run(args)
+        elif args.command == "monitor":
             result = _monitor_result(args)
         elif args.command == "packets":
             if args.packet_action == "interfaces":
@@ -335,7 +340,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = throughput(
                 args.destination, args.port, args.duration, args.bitrate_mbps
             )
-    except DiagnosticsError as exc:
+    except (DiagnosticsError, KnowledgeError) as exc:
         parser.exit(1, f"netatlas: {exc}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

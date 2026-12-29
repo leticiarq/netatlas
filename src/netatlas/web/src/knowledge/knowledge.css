@@ -175,6 +175,9 @@
 .reading-header {
   margin-bottom: 18px;
 }
+.reading-header .button {
+  margin-top: 12px;
+}
 .reading-header h1 {
   margin: 0;
   font-size: 28px;

@@ -58,6 +58,7 @@ O NetAtlas destina-se a redes próprias ou para as quais o operador recebeu auto
 - [Endereçamento IP, planejamento e rotas](docs/addressing-routing.md)
 - [Diagnóstico de protocolos e serviços](docs/protocols.md)
 - [Desenvolvimento e validação](docs/development.md)
+- [Atlas: arquitetura](docs/assistant/architecture.md), [base de conhecimento](docs/assistant/knowledge-base.md), [segurança](docs/assistant/security.md), [avaliação da recuperação](docs/assistant/retrieval-evaluation.md) e [avaliação das respostas](docs/assistant/answer-evaluation.md)
 - [Roadmap](ROADMAP.md)
 - [Como contribuir](CONTRIBUTING.md)
 - [Instruções para agentes e contribuidores](AGENTS.md)
@@ -87,3 +88,36 @@ e `npm --prefix src/netatlas/web run build`. Inicie `netatlas-api` como usuário
 comum e abra `http://127.0.0.1:8000/ui/`. Informe o token da API; ele fica apenas
 na memória da aba. Instalação, telas, identidade visual, testes e limitações no
 [guia do dashboard](docs/frontend-dashboard.md).
+
+
+## Atlas — assistente de Redes de Computadores
+
+O Atlas consulta uma base de conhecimento privada e local (livros importados
+pela CLI e conteúdos do NetAtlas) e mostra referências verificáveis.
+
+- **Atlas Conhecimento** (padrão; `#atlas`, `netatlas knowledge answer`): monta
+  respostas com textos que já existem no NetAtlas — definição, funcionamento,
+  comparação, diagrama, laboratório, ferramenta — e indica onde o assunto está
+  no livro. Funciona offline, sem modelo de linguagem e sem Ollama.
+- **Atlas IA** (opcional, desligado): interface para um provedor generativo.
+  Nenhum vem configurado. A integração antiga com o Ollama local continua no
+  código como experimental e só funciona com `NETATLAS_ATLAS_AI_ENABLED=true`.
+
+A busca textual (SQLite FTS5) está sempre disponível. A busca semântica é um
+extra opcional (`pip install -e '.[api,semantic]'`) com um modelo de embeddings
+de 124 MB executado na CPU; ela só ordena trechos, não escreve texto. O NetAtlas
+não baixa modelos: veja [como instalar](docs/assistant/knowledge-base.md#busca-semântica-opcional).
+
+Medido em um notebook com 8 GB de RAM: API em repouso com 58 MiB, pico de
+511 MiB na primeira pergunta semântica e resposta em ~0,2 s (~2,4 s quando o
+modelo precisa ser carregado). Avaliação da
+[recuperação](docs/assistant/retrieval-evaluation.md).
+
+O Atlas explica e recomenda; não executa comandos nem operações de rede. Os
+artigos e protocolos têm o botão "Perguntar ao Atlas", que o abre com a página
+atual como contexto.
+
+Importação de um PDF próprio: `netatlas knowledge import ARQUIVO.pdf --title …
+--author … --process`. O PDF, o texto extraído e o índice ficam em
+`~/.local/state/netatlas/knowledge` (permissões 0700/0600) e nunca devem ser
+versionados. Detalhes em [docs/assistant](docs/assistant/architecture.md).

@@ -66,6 +66,23 @@ O roadmap é incremental: cada milestone deve deixar uma base utilizável e docu
 - Experimentos reais sobre os endpoints e a autorização existentes, sem nova API.
 - Detalhes em `docs/educational-area.md`. O assistente de IA não faz parte desta etapa.
 
+## Atlas — assistente de Redes de Computadores (em revisão; branch `feat/atlas-rag-assistant`)
+
+- Base de conhecimento privada e local: importação de PDF pela CLI, OCR local
+  (Tesseract), SQLite FTS5, páginas impressas verificadas ou inferidas.
+- Atlas Conhecimento, modo padrão: busca textual e semântica (opcional) local,
+  respostas estruturadas com conteúdos existentes, referências do livro,
+  comparações, diagramas, laboratórios e ferramentas. Sem modelo de linguagem.
+- Explicação de diagnósticos por regras, com confirmação dos campos usados;
+  "Perguntar ao Atlas" em artigos e protocolos.
+- Atlas IA: interface de provedor pronta e desligada. A integração com o Ollama
+  local ficou como experimental; nenhum provedor externo foi integrado.
+- Melhorias futuras, sem compromisso de prazo: provedor generativo externo,
+  mediante aprovação e verificação de custo, termos e privacidade; paráfrases
+  distantes que a busca ainda não resolve; ampliação da integração com
+  diagnósticos.
+- Detalhes, limites e avaliações em `docs/assistant/`.
+
 ## M09+ — Expansão guiada por uso
 
 - Avaliar SNMP, topologia, agentes remotos e expansão de formatos/cobertura em propostas separadas, considerando autorização, plataforma, custo operacional e privacidade.

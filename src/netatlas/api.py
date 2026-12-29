@@ -50,6 +50,10 @@ from netatlas.api_schemas import (
     VLSMRequest,
 )
 from netatlas.api_settings import Settings
+from netatlas.atlas.api import build_router as build_atlas_router
+from netatlas.atlas.llm import OllamaClient
+from netatlas.atlas.semantic import SemanticSearch
+from netatlas.atlas.service import AtlasService, available_memory_mb
 from netatlas.dns_protocol import dns_check
 from netatlas.interfaces import DiagnosticsError, default_gateway, list_interfaces
 from netatlas.inventory import _save as save_inventory
@@ -331,6 +335,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store = Store(settings.state_dir, settings.retention_rows)
         with locked(settings.state_dir / "server"):
             app.state.backend = Backend(settings, store)
+            # Optional assistant: its failures are reported, never fatal.
+            client = (
+                OllamaClient(
+                    url=settings.atlas_ollama_url,
+                    model=settings.atlas_model,
+                    num_ctx=settings.atlas_num_ctx,
+                    max_tokens=settings.atlas_max_tokens,
+                    timeout=settings.atlas_timeout,
+                    keep_alive=settings.atlas_keep_alive,
+                    num_thread=settings.atlas_num_thread,
+                )
+                if settings.atlas_enabled and settings.atlas_ai_enabled
+                else None
+            )
+            app.state.atlas = AtlasService(
+                settings.knowledge_path,
+                enabled=settings.atlas_enabled,
+                client=client,
+                semantic=SemanticSearch(
+                    settings.knowledge_path, memory=available_memory_mb
+                )
+                if settings.atlas_semantic_enabled
+                else None,
+            )
             yield
 
     app = FastAPI(
@@ -628,6 +656,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ("/alerts", "alerts"),
     ):
         add_page(path, table)
+    router.include_router(build_atlas_router(lambda: app.state.atlas))
     app.include_router(router)
     if (WEB_DIST / "index.html").is_file():
         app.mount("/ui", StaticFiles(directory=WEB_DIST, html=True), name="dashboard")

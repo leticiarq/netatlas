@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   httpStatusText,
   interpret,
+  interpretMeasure,
 } from "../../src/netatlas/web/src/interpret.js";
 
 const sentences = (r) => [
@@ -145,4 +146,35 @@ test("TLS and HTTP readings cover certificates, versions and status codes", () =
   assert.match(httpStatusText(599), /^599: 5xx/);
   assert.equal(interpret(null), null);
   assert.equal(interpret({ unrelated: true }), null);
+});
+
+test("a value written in a question gets the same rules, without claiming a measurement", () => {
+  const loss = interpretMeasure({ metric: "loss", value: 10 });
+  const measured = interpret({
+    sent: 10,
+    received: 9,
+    packet_loss_percent: 10,
+  });
+  assert.ok(measured.facts.includes(loss.facts[0]));
+  assert.deepEqual(loss.causes, [measured.causes.at(-1)]);
+  assert.ok(loss.limits.some((s) => /não medido agora/.test(s)));
+  assert.match(
+    interpretMeasure({ metric: "http", value: 503 }).facts[0],
+    /503 Service Unavailable/,
+  );
+  assert.match(
+    interpretMeasure({ metric: "dns", value: "nxdomain" }).facts[0],
+    /NXDOMAIN/,
+  );
+  assert.match(
+    interpretMeasure({ metric: "tcp", value: "refused" }).facts[0],
+    /RST/,
+  );
+});
+
+test("total loss stays inconclusive and unknown metrics give no reading", () => {
+  const total = interpretMeasure({ metric: "loss", value: 100 });
+  assert.ok(total.inconclusive.some((s) => /não prova/.test(s)));
+  assert.equal(interpretMeasure({ metric: "outra", value: 1 }), null);
+  assert.equal(interpretMeasure(null), null);
 });

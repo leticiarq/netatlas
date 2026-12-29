@@ -37,3 +37,13 @@ node_modules/
 src/netatlas/web/dist/
 test-results/
 playwright-report/
+
+# Atlas private knowledge base: imported documents, extracted text and indexes
+# never belong in the repository (see docs/assistant/security.md).
+data/private/
+*.pdf
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db
+*.db-*

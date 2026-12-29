@@ -182,3 +182,61 @@ test("formats interface rates and relative times without inventing values", () =
     "há 3 horas",
   );
 });
+
+test("streams NDJSON events, including lines split across chunks", async () => {
+  const encoder = new TextEncoder();
+  const parts = [
+    '{"type":"start","conversation_id":"a"}\n{"type":"tok',
+    'en","text":"Olá"}\nnão é json\n',
+    '{"type":"done","answer":"Olá"}',
+  ];
+  let captured;
+  const api = createApi(
+    token,
+    () => {},
+    async (path, options) => {
+      captured = { path, options };
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            parts.forEach((p) => controller.enqueue(encoder.encode(p)));
+            controller.close();
+          },
+        }),
+        { status: 200 },
+      );
+    },
+  );
+  const events = [];
+  await api.stream("/atlas/chat", {
+    body: { message: "oi" },
+    onEvent: (e) => events.push(e),
+  });
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["start", "token", "done"],
+  );
+  assert.equal(captured.path, "/api/v1/atlas/chat");
+  assert.equal(captured.options.credentials, "omit");
+  assert.equal(captured.options.redirect, "error");
+  assert.match(captured.options.headers.Authorization, /^Bearer /);
+});
+
+test("stream reports API errors and rejects invalid paths", async () => {
+  const api = createApi(
+    token,
+    () => {},
+    async () =>
+      new Response(JSON.stringify({ error: "o Atlas está ocupado" }), {
+        status: 409,
+      }),
+  );
+  await assert.rejects(
+    api.stream("/atlas/chat", { body: {}, onEvent() {} }),
+    (error) => error instanceof ApiError && error.status === 409,
+  );
+  await assert.rejects(
+    api.stream("https://example.com/x", { body: {}, onEvent() {} }),
+    ApiError,
+  );
+});

@@ -107,6 +107,7 @@ function Protocol({ protocol }) {
       title={`${protocol.acronym} — ${protocol.name}`}
       summary={protocol.purpose}
       headings={headings}
+      route={protocol.href}
     >
       <dl className="definition-grid protocol-facts">
         {facts.map(([key, label]) => (

@@ -50,6 +50,10 @@ const Labs = knowledge("Labs");
 const Glossary = knowledge("Glossary");
 const References = knowledge("References");
 const HelpCenter = knowledge("HelpCenter");
+/* The Atlas is a separate chunk too. */
+const Atlas = lazy(() =>
+  import("./atlas/index.jsx").then((m) => ({ default: m.Atlas })),
+);
 
 /* [group label, [[hash, menu label, page component], …]]. Labels match h1s,
    except Aprender, whose h1 is the subject: Redes de Computadores. */
@@ -74,6 +78,7 @@ const groups = [
   [
     "Conhecimento",
     [
+      ["atlas", "Atlas", Atlas],
       ["learning", "Aprender", Learn],
       ["protocols", "Protocolos", Protocols],
       ["labs", "Laboratórios", Labs],

@@ -9,10 +9,11 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "lint": "eslint --config eslint.config.js src *.js",
+    "lint": "eslint --config eslint.config.js src scripts *.js",
     "test": "node --test ../../../tests/frontend/*.test.mjs",
     "test:e2e": "playwright test --config ../../../tests/frontend/playwright.config.mjs",
-    "format:check": "prettier --check src *.js *.json index.html ../../../tests/frontend/*.mjs"
+    "format:check": "prettier --check src scripts *.js *.json index.html ../../../tests/frontend/*.mjs",
+    "atlas:catalog": "node scripts/atlas-catalog.mjs && prettier --log-level warn --write ../atlas/catalog.json"
   },
   "dependencies": {
     "react": "^19.3.1",

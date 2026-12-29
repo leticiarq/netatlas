@@ -1,0 +1,17 @@
+# Keep private and generated data out of any Docker build context.
+# The Atlas knowledge base (imported books, extracted text, indexes) is private.
+.git
+.venv
+data/private/
+**/*.pdf
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db
+**/*.db-*
+**/*.pcap
+.env
+.env.*
+**/node_modules
+src/netatlas/web/dist
+test-results
+playwright-report

@@ -9,12 +9,31 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+DEFAULT_STATE_DIR = Path.home() / ".local/state/netatlas/api"
+
 
 class Settings(BaseModel):
     """Environment configuration; never writable through HTTP."""
 
     model_config = ConfigDict(extra="forbid")
-    state_dir: Path = Path.home() / ".local/state/netatlas/api"
+    state_dir: Path = DEFAULT_STATE_DIR
+    # Atlas private knowledge base (imported documents and their index).
+    # Default: ~/.local/state/netatlas/knowledge (same as the CLI) with the
+    # default state_dir; otherwise a "knowledge" directory inside state_dir.
+    knowledge_dir: Path | None = None
+    atlas_enabled: bool = True
+    # Semantic search is used only if its optional extra, model and vectors exist.
+    atlas_semantic_enabled: bool = True
+    # Atlas IA is off by default. The only provider is a legacy, experimental
+    # local Ollama; NetAtlas never starts it, and nothing else depends on it.
+    atlas_ai_enabled: bool = False
+    atlas_ollama_url: str = "http://127.0.0.1:11434"
+    atlas_model: str = "qwen3-vl:2b-instruct"
+    atlas_num_ctx: int = Field(default=4096, ge=2048, le=8192)
+    atlas_max_tokens: int = Field(default=600, ge=128, le=1024)
+    atlas_timeout: int = Field(default=240, ge=30, le=600)
+    atlas_num_thread: int = Field(default=6, ge=1, le=32)
+    atlas_keep_alive: str = Field(default="2m", pattern=r"^(0|[1-9][0-9]{0,3}[sm])$")
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)
     token: SecretStr = SecretStr("")
@@ -28,6 +47,10 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def validate_policy(self) -> Settings:
+        from netatlas.atlas.llm import local_model, local_url
+
+        self.atlas_ollama_url = local_url(self.atlas_ollama_url)
+        self.atlas_model = local_model(self.atlas_model)
         address = ipaddress.ip_address(self.host)
         if not address.is_loopback and not self.allow_remote:
             raise ValueError("bind remoto requer NETATLAS_ALLOW_REMOTE=true")
@@ -69,6 +92,14 @@ class Settings(BaseModel):
                     else value
                 )
         return cls.model_validate(values)
+
+    @property
+    def knowledge_path(self) -> Path:
+        if self.knowledge_dir is not None:
+            return self.knowledge_dir
+        if self.state_dir == DEFAULT_STATE_DIR:
+            return DEFAULT_STATE_DIR.parent / "knowledge"
+        return self.state_dir / "knowledge"
 
     def authorize(self, host: str, port: int | None = None) -> str:
         """Allow literal unicast IPs only; no DNS rebinding or implicit resolver."""
