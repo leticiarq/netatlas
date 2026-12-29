@@ -38,6 +38,8 @@ MIN_FREE_TO_LOAD_MB = 3000
 # (about 250 MiB each, up to 8 GiB by default in Ollama 0.40.14); below this
 # margin the model is unloaded first, which releases that cache.
 MIN_FREE_LOADED_MB = 1500
+# Ollama answers the unload before the model process exits (about 1 s later).
+RELEASE_WAIT_SECONDS = 5.0
 
 
 def available_memory_mb(meminfo: Path = Path("/proc/meminfo")) -> int | None:
@@ -67,8 +69,10 @@ def ensure_memory(
     if loaded and free < needed:
         LOG.info("atlas_release_model free_mb=%d", free)
         client.unload()
-        free = memory() or 0
         needed = MIN_FREE_TO_LOAD_MB
+        deadline = time.monotonic() + RELEASE_WAIT_SECONDS
+        while (free := memory() or 0) < needed and time.monotonic() < deadline:
+            time.sleep(0.25)
     if free < needed:
         LOG.warning("atlas_low_memory free_mb=%d needed_mb=%d", free, needed)
         raise AtlasUnavailable(

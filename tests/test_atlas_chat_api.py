@@ -246,7 +246,19 @@ def test_low_memory_with_the_model_loaded_releases_it_first(app_client):
     assert model.unloaded == 1
 
 
-def test_low_memory_after_releasing_the_model_is_refused(app_client):
+def test_the_check_waits_for_the_released_memory_to_come_back(app_client):
+    # Ollama answers the unload before the model process has exited; measured
+    # on the real server, the memory came back about one second later.
+    model = with_model(app_client, FakeClient())
+    model.status = lambda: {"available": True, "loaded": model.unloaded == 0}
+    readings = iter([1155, 1155, 1190, 3700])
+    app_client.app.state.atlas.memory = lambda: next(readings)
+    assert events(ask(app_client, "O que é ARP?"))[-1]["type"] == "done"
+    assert model.unloaded == 1
+
+
+def test_low_memory_after_releasing_the_model_is_refused(app_client, monkeypatch):
+    monkeypatch.setattr("netatlas.atlas.service.RELEASE_WAIT_SECONDS", 0.3)
     model = with_model(app_client, FakeClient())
     model.status = lambda: {"available": True, "loaded": model.unloaded == 0}
     app_client.app.state.atlas.memory = lambda: 900
